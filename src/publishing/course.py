@@ -57,7 +57,8 @@ class Course:
 
 REVISITING_ROLES = {"introduction", "mandatory_safety", "mandatory_assessment"}
 
-MARKDOWN_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*([^)\s]+)[^)]*\)")
+# alt text may hold escaped brackets (a formula's LaTeX, e.g. \sqrt\[3\]{x})
+MARKDOWN_IMAGE = re.compile(r"!\[(?:\\.|[^\]\\])*\]\(\s*([^)\s]+)[^)]*\)")
 ASSET_REF = re.compile(r"\{\{\s*([^{}\s]+)\s*\}\}")
 
 

@@ -18,6 +18,7 @@ from src.publishing.course import (
 )
 from src.publishing import deck_template
 from src.publishing.deck_export import export_deck, load_mapping
+from src.publishing.formula import with_formulas
 from src.publishing.typst_generator import generate_typst_document
 
 FORMATS = {"pptx", "typ"}
@@ -75,10 +76,11 @@ MATCH (p:Project {id:$id}) SET p.render_overrides = coalesce(p.render_overrides,
 
 
 def _lookup_and_resolver(neo4j_client, minio_client, reader, deck_ids):
+    # Formula links (/source/formula.png?tex=...) render from their source; everything else is a source asset.
     if reader is not None:
-        return ReaderLookup(reader), FixtureImageResolver(reader, deck_ids)
+        return ReaderLookup(reader), with_formulas(FixtureImageResolver(reader, deck_ids))
     return (GraphLookup(neo4j_client),
-            MinioImageResolver(minio_client, os.getenv("BUCKET_NAME", "processing-artifacts"), deck_ids))
+            with_formulas(MinioImageResolver(minio_client, os.getenv("BUCKET_NAME", "processing-artifacts"), deck_ids)))
 
 
 def _project(neo4j_client, project_id):

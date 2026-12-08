@@ -9,7 +9,11 @@ from src.auth.security import User
 from src.workbench import main
 
 # Served to <img> tags, which send no bearer; the asset route carries its own check.
-TOKENLESS = {"/source/fixture-asset/{name}"}
+TOKENLESS = {
+    "/source/fixture-asset/{name}",
+    # Draws the caller's own LaTeX; reads no platform data or store (tests/test_formula.py).
+    "/source/formula.png",
+}
 
 
 def platform_routes():
