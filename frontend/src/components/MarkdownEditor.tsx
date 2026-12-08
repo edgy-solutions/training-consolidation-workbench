@@ -9,7 +9,7 @@ import clsx from 'clsx';
 import { marked } from 'marked';
 import TurndownService from 'turndown';
 import { useLayout } from './LayoutContext';
-import { api } from '../api';
+import { api, assetSrc } from '../api';
 import { placeholderFromUrl, resolveAssetPlaceholders } from '../assetPlaceholders';
 
 // ... (other code)
@@ -261,7 +261,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
             for (const [stable, presigned] of Object.entries(urlMap)) {
                 // Escape special regex chars in the stable URL
                 const escaped = stable.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                resolved = resolved.replace(new RegExp(escaped, 'g'), presigned);
+                resolved = resolved.replace(new RegExp(escaped, 'g'), assetSrc(presigned) ?? presigned);
             }
 
             return resolved;
@@ -374,7 +374,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
                         const coordinates = view.posAtCoords({ left: event.clientX, top: event.clientY });
                         const dropPos = coordinates ? coordinates.pos : view.state.selection.from;
                         const { schema } = view.state;
-                        const node = schema.nodes.image.create({ src: asset.url, alt: altText });
+                        // The api's links are api-relative; assetSrc points them at the api, which may not be the UI's host.
+                        const node = schema.nodes.image.create({ src: assetSrc(asset.url), alt: altText });
                         const transaction = view.state.tr.insert(dropPos, node);
                         view.dispatch(transaction);
                         event.preventDefault();

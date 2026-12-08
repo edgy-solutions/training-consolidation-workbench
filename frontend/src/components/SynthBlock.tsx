@@ -6,6 +6,7 @@ import clsx from 'clsx';
 import { toast } from 'sonner';
 import { api, assetSrc, httpError, slideLabel } from '../api';
 import type { SectionConcepts, TargetDraftNode } from '../api';
+import { placeholderFromUrl } from '../assetPlaceholders';
 import { goToSection } from '../sectionNav';
 import { useAppStore } from '../store';
 import { MarkdownEditor } from './MarkdownEditor';
@@ -608,8 +609,10 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, onRefres
                                         <AssetDrawer
                                             slideIds={items}
                                             onInsert={(url, filename) => {
-                                                // Insert markdown image at cursor or end
-                                                const imageMarkdown = `\n\n![${filename}](${url})\n\n`;
+                                                // Insert at the end. Store the {{id}} placeholder (the export resolves it and the
+                                                // editor shows it through assetSrc), never a short-lived signed link.
+                                                const image = placeholderFromUrl(url) ?? `![${filename}](${assetSrc(url)})`;
+                                                const imageMarkdown = `\n\n${image}\n\n`;
                                                 const currentContent = node.content_markdown || '';
                                                 const newContent = currentContent + imageMarkdown;
                                                 useAppStore.getState().updateNodeContent(node.id, newContent);
