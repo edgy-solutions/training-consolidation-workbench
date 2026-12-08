@@ -19,6 +19,7 @@ from pptx.oxml.ns import qn
 from pptx.shapes.placeholder import PicturePlaceholder
 
 from src.publishing.deck_template import DECK_TEMPLATE_VERSION, STANDIN_MAPPING
+from src.publishing.formula import DPI as FORMULA_DPI, texs_from_ref
 from src.publishing.image_ids import ImageRefError
 from src.publishing.course import (
     DEFAULT_MAX_BULLETS, DEFAULT_MAX_SUMMARY_ITEMS, Course, DeckExportError, course_concepts, deck_slides, decks, format_citation, more_in_notes, summary_items,
@@ -284,6 +285,20 @@ def _expected_fields(role, item, course):
     return {"title": "Sources", "body": sources_body(course), "notes": "\n".join(format_deck_line(d) for d in decks(course))}
 
 
+def _fit_formula(pic):
+    """A formula is never cropped: insert_picture crops to fill the placeholder, which would cut a wide
+    formula's ends off. Undo the crop, then fit it inside the placeholder, centred, at most at the size it
+    was drawn (its text then sits near 28 pt, the size the formula renderer draws at)."""
+    box_left, box_top, box_w, box_h = pic.left, pic.top, pic.width, pic.height
+    pic.crop_left = pic.crop_right = pic.crop_top = pic.crop_bottom = 0
+    px_w, px_h = pic.image.size
+    emu_per_px = 914400 / FORMULA_DPI
+    scale = min(box_w / (px_w * emu_per_px), box_h / (px_h * emu_per_px), 1.0)
+    w, h = int(px_w * emu_per_px * scale), int(px_h * emu_per_px * scale)
+    pic.left, pic.top = box_left + (box_w - w) // 2, box_top + (box_h - h) // 2
+    pic.width, pic.height = w, h
+
+
 def _drop_template_slides(prs):
     ids = prs.slides._sldIdLst
     for sld in list(ids):
@@ -352,7 +367,9 @@ def export_deck(course: Course, mapping_path, out_path, resolve_image, render_an
             if f == "image":
                 # python-pptx gives only a picture placeholder insert_picture; an object placeholder takes it the same way.
                 ph = slide.placeholders[idx]
-                PicturePlaceholder(ph._element, ph._parent).insert_picture(io.BytesIO(images[item.id]))
+                pic = PicturePlaceholder(ph._element, ph._parent).insert_picture(io.BytesIO(images[item.id]))
+                if item.figure is not None and texs_from_ref(item.figure.ref):
+                    _fit_formula(pic)
                 used.add(idx)
             elif f == "notes":
                 if idx == NOTES_PAGE:

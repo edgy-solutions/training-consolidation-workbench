@@ -6,7 +6,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from src.publishing.course import split_body_and_figure
-from src.publishing.formula import (MAX_TEX, FormulaError, formula_link, render_formula, tex_from_ref,
+from src.publishing.formula import (MAX_TEX, FormulaError, formula_link, merge_formula_refs, render_formula,
+                                    render_stack, tex_from_ref, texs_from_ref,
                                     with_formulas)
 from src.workbench import main
 
@@ -114,3 +115,65 @@ def test_a_formula_lands_on_its_slide_in_the_exported_deck(tmp_path):
     png = render_formula(tex)
     pictures = [shape for slide in Presentation(out).slides for shape in slide.shapes if hasattr(shape, "image")]
     assert any(p.image.blob == png for p in pictures)
+
+
+def test_formulas_merge_into_one_stacked_link_but_not_with_another_image():
+    a, b = r"F(t) = M\ddot{x} + C\dot{x} + Kx(t)", r"F_n = \sqrt{K/M}"
+    merged = merge_formula_refs([formula_link(a), formula_link(b)])
+    assert texs_from_ref(merged) == [a, b]
+    assert tex_from_ref(merged) == a
+    assert merge_formula_refs([formula_link(a), "{{abcdef012345--a.png}}"]) is None
+
+    one, two = (Image.open(io.BytesIO(render_formula(t))) for t in (a, b))
+    stacked = Image.open(io.BytesIO(render_stack([a, b])))
+    assert stacked.mode == "RGBA"
+    assert stacked.width == max(one.width, two.width)
+    assert stacked.height > one.height + two.height
+    assert with_formulas(lambda ref: None)(merged) == render_stack([a, b])
+    with pytest.raises(FormulaError):
+        render_stack([a, r"\boxed{x}"])
+
+
+def _deck_with(tmp_path, extra_markdown):
+    from src.publishing.course import ReaderLookup, build_course
+    from src.publishing.deck_export import export_deck
+    from tests import deck_fixtures as fx
+
+    d = fx.course_data()
+    node = next(n for n in d["nodes"] if n["id"] == "n-pascal")
+    node["content_markdown"] += extra_markdown
+    course = build_course(d["project"], d["nodes"], ReaderLookup(fx.reader()))
+    return export_deck(course, fx.copy_standin(tmp_path / "t"), tmp_path / "deck.pptx", with_formulas(fx.resolver()))
+
+
+def _image_md(tex):
+    return "\n\n![" + tex.replace("\\", "\\\\") + "](" + formula_link(tex) + ")\n"
+
+
+def test_two_formulas_in_a_section_export_as_one_uncropped_figure(tmp_path):
+    from pptx import Presentation
+
+    a, b = r"F(t) = M\frac{d^2x}{dt^2} + C\frac{dx}{dt} + Kx(t)", r"\omega_n = \sqrt{\frac{k}{m}}"
+    out = _deck_with(tmp_path, _image_md(a) + _image_md(b))
+
+    prs = Presentation(out)
+    pictures = [shape for slide in prs.slides for shape in slide.shapes if hasattr(shape, "image")]
+    [pic] = [p for p in pictures if p.image.blob == render_stack([a, b])]
+    assert (pic.crop_left, pic.crop_right, pic.crop_top, pic.crop_bottom) == (0, 0, 0, 0)
+    px_w, px_h = pic.image.size
+    assert abs(pic.width / pic.height - px_w / px_h) < 0.01  # aspect kept, nothing cut off
+    assert 0 <= pic.left and pic.left + pic.width <= prs.slide_width
+    assert 0 <= pic.top and pic.top + pic.height <= prs.slide_height
+
+
+def test_a_formula_beside_another_image_is_refused_with_a_hint():
+    from src.publishing.course import ReaderLookup, build_course
+    from src.publishing.course import DeckExportError
+    from tests import deck_fixtures as fx
+
+    d = fx.course_data()
+    node = next(n for n in d["nodes"] if n["id"] == "n-pascal")
+    node["content_markdown"] += _image_md(r"F_n = \sqrt{K/M}") + "\n\n{{abcdef012345--a.png}}\n"
+    with pytest.raises(DeckExportError) as e:
+        build_course(d["project"], d["nodes"], ReaderLookup(fx.reader()))
+    assert "formulas can share one picture, but not with another image" in str(e.value)

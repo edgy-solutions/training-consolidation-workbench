@@ -87,8 +87,9 @@ def formula_link(tex: str) -> str:
     return f"{ROUTE}?tex={quote(tex, safe='')}"
 
 
-def tex_from_ref(ref: str):
-    """The LaTeX behind a stored formula link (relative or absolute), or None when ref is not one."""
+def texs_from_ref(ref: str):
+    """Every LaTeX expression behind a formula link, in order; None when ref is not a formula link.
+    One link may carry several (?tex=a&tex=b): the export stacks a section's formulas into one figure."""
     try:
         parsed = urlparse((ref or "").strip())
     except ValueError:
@@ -96,17 +97,57 @@ def tex_from_ref(ref: str):
     if not parsed.path.endswith(ROUTE):
         return None
     values = parse_qs(parsed.query).get("tex")
+    return values or None
+
+
+def tex_from_ref(ref: str):
+    """The LaTeX behind a stored formula link (relative or absolute), or None when ref is not one."""
+    values = texs_from_ref(ref)
     return values[0] if values else None
+
+
+def merge_formula_refs(refs):
+    """One link that stacks every formula in refs, or None unless every ref is a formula link."""
+    texs = []
+    for ref in refs:
+        found = texs_from_ref(ref)
+        if found is None:
+            return None
+        texs.extend(found)
+    return ROUTE + "?" + "&".join(f"tex={quote(t, safe='')}" for t in texs)
+
+
+STACK_GAP = 0.35  # gap between stacked formulas, as a share of the tallest one's height
+
+
+def render_stack(texs) -> bytes:
+    """PNG with each expression on its own line, centred, transparent; FormulaError for the first that fails."""
+    from PIL import Image  # matplotlib depends on Pillow
+
+    if len(texs) == 1:
+        return render_formula(texs[0])
+    images = [Image.open(io.BytesIO(render_formula(t))).convert("RGBA") for t in texs]
+    gap = int(max(i.height for i in images) * STACK_GAP)
+    width = max(i.width for i in images)
+    height = sum(i.height for i in images) + gap * (len(images) - 1)
+    canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    y = 0
+    for i in images:
+        canvas.paste(i, ((width - i.width) // 2, y))
+        y += i.height + gap
+    buf = io.BytesIO()
+    canvas.save(buf, format="PNG", dpi=(DPI, DPI))
+    return buf.getvalue()
 
 
 def with_formulas(resolve_image):
     """Wrap an export image resolver so formula links render instead of being looked up as source assets."""
     def resolve(ref):
-        tex = tex_from_ref(ref)
-        if tex is None:
+        texs = texs_from_ref(ref)
+        if texs is None:
             return resolve_image(ref)
         try:
-            return render_formula(tex)
+            return render_stack(texs)
         except FormulaError:
             return None  # the export reports an image it couldn't resolve, as for any other
     return resolve
