@@ -1,0 +1,1490 @@
+{
+ "nested": [
+  {
+   "title": "Integrated Engineering Fundamentals Course",
+   "rationale": "Provides a unified foundation across aerospace hydraulic systems, avionics communication and navigation, power generation, and facility safety, enabling engineers to apply core principles consistently across disciplines.",
+   "key_concepts": [
+    "Hydraulic Systems",
+    "Avionics Fundamentals",
+    "Power Systems Overview",
+    "Arc Flash Safety",
+    "Maintenance"
+   ],
+   "type": "introduction",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Safety and Compliance",
+   "rationale": "Ensures personnel understand and apply safety procedures and protective measures across hydraulic, avionics, and electrical engineering environments.",
+   "key_concepts": [
+    "PPE",
+    "Arc\u2011Rated Clothing",
+    "Arc flash rating (cal/cm\u00b2)",
+    "Layering for increased protection",
+    "Hazards",
+    "Current path",
+    "Shock effects",
+    "Shock",
+    "Electrical current",
+    "Controls",
+    "Current magnitude",
+    "Skydrol Precautions",
+    "Eye protection",
+    "Nitrile gloves",
+    "Bleed\u2011air pressurisation"
+   ],
+   "type": "mandatory_safety",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Hydraulic Power Generation and Pump Systems",
+   "rationale": "Covers the principles, types, and operation of hydraulic pumps used for power generation on aircraft.",
+   "key_concepts": [
+    "Engine-Driven Pumps",
+    "Electric Pumps",
+    "Variable displacement piston pump",
+    "Electric Motor Pumps",
+    "Power Generation",
+    "Reservoir pressurisation",
+    "Fluid Handling",
+    "Skydrol Precautions",
+    "Bleed\u2011air pressurisation",
+    "Pump cavitation",
+    "Altitude effects on pumps"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Engine\u2011Driven Pumps",
+   "rationale": "Details design and maintenance of engine\u2011driven hydraulic pumps.",
+   "key_concepts": [
+    "Engine-Driven Pumps",
+    "Reservoirs",
+    "Reservoir pressurisation",
+    "Valves",
+    "Selector Valve",
+    "Maintenance",
+    "Fluid Handling",
+    "Skydrol Precautions",
+    "Power Generation",
+    "Variable displacement piston pump",
+    "Electric Pumps",
+    "Electric Motor Pumps",
+    "Bleed\u2011air pressurisation",
+    "Rotary\u2011type Selector Valve",
+    "Spool\u2011type Selector Valve"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 2
+  },
+  {
+   "title": "Electric Pumps",
+   "rationale": "Explores electric pump operation, advantages, and safety considerations.",
+   "key_concepts": [
+    "Electric Pumps",
+    "Reservoirs",
+    "Reservoir pressurisation",
+    "Valves",
+    "Selector Valve",
+    "Maintenance",
+    "Fluid Handling",
+    "Skydrol Precautions",
+    "Engine-Driven Pumps",
+    "Variable displacement piston pump",
+    "Electric Motor Pumps",
+    "Bleed\u2011air pressurisation",
+    "Rotary\u2011type Selector Valve",
+    "Spool\u2011type Selector Valve",
+    "Eye protection"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 2
+  },
+  {
+   "title": "Hydraulic Distribution and Control",
+   "rationale": "Introduces hydraulic fluid distribution networks, selector valves, and associated safety practices.",
+   "key_concepts": [
+    "Distribution",
+    "Selector Valves",
+    "Valves",
+    "Rotary\u2011type Selector Valve",
+    "Spool\u2011type Selector Valve",
+    "Backup Operation",
+    "Duty\u2011Cycle Limitation",
+    "Eye protection",
+    "Nitrile gloves"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Valves and Selector Valves",
+   "rationale": "Focuses on the function and selection of hydraulic valves used for system control.",
+   "key_concepts": [
+    "Selector Valves",
+    "Valves",
+    "Rotary\u2011type Selector Valve",
+    "Spool\u2011type Selector Valve",
+    "Backup Operation",
+    "Duty\u2011Cycle Limitation",
+    "Eye protection",
+    "Nitrile gloves"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 5
+  },
+  {
+   "title": "Avionics Communication Systems",
+   "rationale": "Covers the fundamentals of aircraft communication, including VHF, HF, DME, and VOR technologies.",
+   "key_concepts": [
+    "Communication Systems",
+    "VHF Communication",
+    "HF (High Frequency) communication",
+    "DME",
+    "VOR",
+    "Slant range",
+    "VOR/DME position fixing",
+    "Bearing",
+    "118 to 137\u202fMHz AM voice band",
+    "Line\u2011of\u2011sight range",
+    "Line\u2011of\u2011sight propagation",
+    "Oceanic (skywave) propagation",
+    "Skywave (Ionospheric) Propagation"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "VHF and HF Radio",
+   "rationale": "Explains operation, frequency ranges, and usage of VHF and HF radios.",
+   "key_concepts": [
+    "VHF Communication",
+    "HF (High Frequency) communication",
+    "118 to 137\u202fMHz AM voice band",
+    "Line\u2011of\u2011sight propagation",
+    "Oceanic (skywave) propagation",
+    "Skywave (Ionospheric) Propagation"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 7
+  },
+  {
+   "title": "Distance Measuring Equipment (DME) and VOR",
+   "rationale": "Describes DME and VOR principles, slant\u2011range calculations, and position fixing.",
+   "key_concepts": [
+    "DME",
+    "VOR",
+    "Slant range",
+    "VOR/DME position fixing",
+    "Bearing"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 7
+  },
+  {
+   "title": "Avionics Navigation Systems",
+   "rationale": "Provides an overview of navigation technologies used in modern aircraft.",
+   "key_concepts": [
+    "Navigation Systems",
+    "VOR",
+    "VOR/DME position fixing",
+    "DME",
+    "GNSS",
+    "GNSS augmentation"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Global Navigation Satellite Systems (GNSS)",
+   "rationale": "Introduces GNSS fundamentals and augmentation techniques for enhanced accuracy.",
+   "key_concepts": [
+    "GNSS",
+    "GNSS augmentation"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 10
+  },
+  {
+   "title": "Power Generation and Electrical Distribution",
+   "rationale": "Explains the generation of electrical power, turbine types, generators, and the distribution network including switchgear and protection devices.",
+   "key_concepts": [
+    "Power Systems Overview",
+    "Turbine Types",
+    "Generators",
+    "Synchronous Machines",
+    "Rotor",
+    "Excitation",
+    "Excitation Systems",
+    "Prime Movers",
+    "Distribution",
+    "Switchgear",
+    "Circuit Breaker",
+    "Breaker Ratings",
+    "Short\u2011Circuit Interrupting Capacity",
+    "Brushless Excitation",
+    "Static Excitation",
+    "Rated Current",
+    "Rated Voltage",
+    "Gas Turbine",
+    "Hydro Turbine",
+    "Steam Turbine"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Generation",
+   "rationale": "Covers turbine classifications, prime movers, and generator operation.",
+   "key_concepts": [
+    "Turbine Types",
+    "Prime Movers",
+    "Generators",
+    "Synchronous Machines",
+    "Rotor",
+    "Excitation",
+    "Excitation Systems",
+    "Gas Turbine",
+    "Hydro Turbine",
+    "Steam Turbine"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 12
+  },
+  {
+   "title": "Distribution and Switchgear",
+   "rationale": "Describes electrical distribution components, switchgear design, and protective devices.",
+   "key_concepts": [
+    "Distribution",
+    "Switchgear",
+    "Circuit Breaker",
+    "Breaker Ratings",
+    "Short\u2011Circuit Interrupting Capacity",
+    "Brushless Excitation",
+    "Static Excitation",
+    "Rated Current",
+    "Rated Voltage"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 12
+  },
+  {
+   "title": "Electrical Safety and Arc\u2011Flash Protection",
+   "rationale": "Focuses on safety measures, protective equipment, and hazard mitigation for electrical work.",
+   "key_concepts": [
+    "PPE",
+    "Arc\u2011Rated Clothing",
+    "Arc flash rating (cal/cm\u00b2)",
+    "Layering for increased protection",
+    "Hazards",
+    "Current path",
+    "Shock effects",
+    "Shock",
+    "Electrical current",
+    "Controls",
+    "Current magnitude",
+    "References"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Knowledge Assessment",
+   "rationale": "NO_SOURCE_DATA",
+   "key_concepts": [],
+   "type": "mandatory_assessment",
+   "level": 0,
+   "parent_idx": null
+  }
+ ],
+ "long": [
+  {
+   "title": "Course Introduction",
+   "rationale": "NO_SOURCE_DATA",
+   "key_concepts": [],
+   "type": "introduction",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Safety and Compliance",
+   "rationale": "Covers all safety\u2011critical procedures and regulations required for maintenance work.",
+   "key_concepts": [
+    "Lockout and Tagout (Primary)",
+    "Lockout and Tagout (LOTO) (Primary)",
+    "Confined Space Entry (Primary)",
+    "Insulation Resistance Testing (Primary)",
+    "Apply personal locks and tags (Secondary)",
+    "Identify every energy source (Secondary)",
+    "Verify zero energy before work (Secondary)",
+    "Atmospheric Testing (Secondary)",
+    "Attendant (Secondary)",
+    "Rescue Plan (Secondary)"
+   ],
+   "type": "mandatory_safety",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Pitot\u2011Static System Fundamentals",
+   "rationale": "Introduce the purpose and operation of pitot\u2011static systems and their measurement devices.",
+   "key_concepts": [
+    "Pitot\u2011Static System (Primary)",
+    "Pitot tube (total pressure measurement) (Primary)",
+    "Pitot\u2011Static Systems (Primary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "ARINC 429 Communication Basics",
+   "rationale": "Provide the fundamentals of the ARINC\u202f429 data bus used in aircraft systems.",
+   "key_concepts": [
+    "ARINC 429 (Primary)",
+    "ARINC\u00a0429 (Primary)",
+    "ARINC\u202f429 (Primary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Three\u2011Phase Power Systems",
+   "rationale": "Explain the principles of three\u2011phase electrical power generation and distribution.",
+   "key_concepts": [
+    "Three\u2011Phase Power (Primary)",
+    "Three\u2011phase power (Primary)",
+    "Three\u2011Phase Power (Primary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Hydraulic Accumulator Systems",
+   "rationale": "Cover the function, types and maintenance of hydraulic accumulators.",
+   "key_concepts": [
+    "Hydraulic Accumulator (Primary)",
+    "Hydraulic accumulator (Primary)",
+    "Bladder accumulator (Secondary)",
+    "Diaphragm accumulator (Secondary)",
+    "Piston accumulator (Secondary)",
+    "Pre\u2011charge (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Battery Maintenance and Safety",
+   "rationale": "Detail procedures for safe battery handling, inspection and related safety practices.",
+   "key_concepts": [
+    "Battery Maintenance (Primary)",
+    "Apply personal locks and tags (Secondary)",
+    "Identify every energy source (Secondary)",
+    "Verify zero energy before work (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Fuel Quantity Probe Systems",
+   "rationale": "Explain the operation and troubleshooting of fuel quantity measurement probes.",
+   "key_concepts": [
+    "Fuel Quantity Probe (Primary)",
+    "Fuel Quantity Probes (Primary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Torque Wrench Application",
+   "rationale": "Teach proper selection, setting and use of torque wrenches for aircraft maintenance.",
+   "key_concepts": [
+    "Torque wrench (Primary)",
+    "Torque Wrench (Primary)",
+    "Torque wrench use (Primary)",
+    "Never use as a breaker bar (Secondary)",
+    "Avoid using a torque wrench as a breaker bar (Secondary)",
+    "Selecting a wrench in the middle of its range (Secondary)",
+    "Storing a torque wrench at the lowest setting (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Bus Bar Protection",
+   "rationale": "Describe protection strategies for aircraft electrical bus bars.",
+   "key_concepts": [
+    "Bus Bar Protection (Primary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Relief Valve Setting",
+   "rationale": "Outline adjustment, verification and safety considerations for relief valves.",
+   "key_concepts": [
+    "Relief Valve Setting (Primary)",
+    "Relief valve setting (Primary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Insulation Resistance Testing",
+   "rationale": "Present techniques and equipment for insulation resistance measurement.",
+   "key_concepts": [
+    "Insulation Resistance Testing (Primary)",
+    "Megger Test (Secondary)",
+    "Test Voltage (500\u202fV or 1000\u202fV) (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Confined Space Entry Procedures",
+   "rationale": "Provide detailed steps and safety measures for entering confined spaces.",
+   "key_concepts": [
+    "Confined Space Entry (Primary)",
+    "Atmospheric Testing (Secondary)",
+    "Attendant (Secondary)",
+    "Rescue Plan (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Advanced ARINC 429 Details",
+   "rationale": "Delve into ARINC\u202f429 word structure, data rates and secondary bus characteristics.",
+   "key_concepts": [
+    "32\u2011bit word structure (Secondary)",
+    "Unidirectional serial bus (Secondary)",
+    "Current Transformer (CT) (Secondary)",
+    "CT Polarity (Secondary)",
+    "Data field (Secondary)",
+    "Data rates (Low speed / High speed) (Secondary)",
+    "Label field (Secondary)",
+    "Parity bit (Secondary)",
+    "Receiver capacity (Secondary)",
+    "SDI (Source/Destination Identifier) (Secondary)",
+    "SSM (Sign/Status Matrix) (Secondary)",
+    "ARINC 429 word structure (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Knowledge Assessment",
+   "rationale": "NO_SOURCE_DATA",
+   "key_concepts": [],
+   "type": "mandatory_assessment",
+   "level": 0,
+   "parent_idx": null
+  }
+ ],
+ "edge": [
+  {
+   "title": "Course Overview",
+   "rationale": "Introduce learners to the breadth of engineering maintenance, inspection, and safety topics covered across the organization, establishing a common foundation for all subsequent modules.",
+   "key_concepts": [
+    "Connector Identification (Primary)",
+    "Hangar Safety (Primary)",
+    "Hydraulic Pump (Primary)",
+    "Mechanical Seals (Primary)",
+    "Calibration chain (Primary)",
+    "Gearbox Inspection (Primary)",
+    "Corrosion Control (Primary)",
+    "Click wrench (Primary)",
+    "Sling Angles (Primary)"
+   ],
+   "type": "introduction",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Safety and Compliance",
+   "rationale": "Present critical safety and regulatory requirements that must be understood before performing any maintenance or inspection activities.",
+   "key_concepts": [
+    "Hangar Safety (Primary)",
+    "Hydraulic Pump Safety (Primary)",
+    "Pressure Relief Valve (Primary)",
+    "Corrosion Control (Primary)",
+    "Relief Valve Testing (Primary)",
+    "Maximum System Pressure (Mention)",
+    "Drain holes kept clear (Secondary)"
+   ],
+   "type": "mandatory_safety",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Connector Identification",
+   "rationale": "Teach how to correctly identify connectors, understand keying requirements, and recognize mating interfaces.",
+   "key_concepts": [
+    "Connector Identification (Primary)",
+    "Keying (Match keying) (Primary)",
+    "Contact Sheet (Secondary)",
+    "Mating (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Hydraulic Pump Systems",
+   "rationale": "Provide a comprehensive view of hydraulic pump technology, including fundamentals, pump types, safety considerations, and pressure\u2011relief valve interaction.",
+   "key_concepts": [
+    "Hydraulic Pump (Primary)",
+    "Hydraulic Pump Types (Primary)",
+    "Hydraulic Pump Safety (Primary)",
+    "Pressure Relief Valve (Primary)",
+    "Relief Valve Testing (Primary)",
+    "Hydraulic Pump\u2013Pressure Relief Valve Interaction (Primary)",
+    "Gear Pump (Secondary)",
+    "Piston Pump (Secondary)",
+    "Vane Pump (Secondary)",
+    "Hot Pump Casing (Secondary)",
+    "Inlet Starvation (Secondary)",
+    "Circuit Protection (Secondary)",
+    "Bench Testing (Secondary)",
+    "Hydraulic Pump Selection (Secondary)",
+    "Pressure (as selection factor) (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Fundamentals",
+   "rationale": "Cover the basic operating principles and safety aspects of hydraulic pumps.",
+   "key_concepts": [
+    "Hydraulic Pump (Primary)",
+    "Hydraulic Pump Safety (Primary)",
+    "Pressure Relief Valve (Primary)",
+    "Relief Valve Testing (Primary)",
+    "Hydraulic Pump\u2013Pressure Relief Valve Interaction (Primary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 3
+  },
+  {
+   "title": "Pump Types",
+   "rationale": "Differentiate between gear, piston, and vane pumps and discuss their typical applications.",
+   "key_concepts": [
+    "Gear Pump (Secondary)",
+    "Piston Pump (Secondary)",
+    "Vane Pump (Secondary)",
+    "Hot Pump Casing (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 3
+  },
+  {
+   "title": "Pressure Relief Valve Role",
+   "rationale": "Explain how pressure relief valves protect hydraulic circuits and the testing procedures required.",
+   "key_concepts": [
+    "Pressure Relief Valve (Primary)",
+    "Relief Valve Testing (Primary)",
+    "Hydraulic Pump\u2013Pressure Relief Valve Interaction (Primary)",
+    "Circuit Protection (Secondary)",
+    "Bench Testing (Secondary)",
+    "Maximum System Pressure (Mention)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 3
+  },
+  {
+   "title": "Pump Maintenance",
+   "rationale": "Detail routine maintenance practices for both mechanical seals and rotating equipment, including teardown, inspection, and reassembly.",
+   "key_concepts": [
+    "Mechanical Seals (Primary)",
+    "Seal Failure Modes (Primary)",
+    "Pump Maintenance Basics (Primary)",
+    "Pump Maintenance (Primary)",
+    "Bearing Lubrication (Primary)",
+    "Dry Running (Never run dry) (Secondary)",
+    "Face Lapping (Faces lapped flat) (Secondary)",
+    "Replace as a Set (Replace as a set) (Secondary)",
+    "Contamination (Secondary)",
+    "Thermal Shock (Secondary)",
+    "Alignment (Secondary)",
+    "Bearings (Secondary)",
+    "Grease Quantity (Secondary)",
+    "Over\u2011greasing (Secondary)",
+    "Temperature Rise due to Over\u2011greasing (Secondary)",
+    "Pump Teardown (Primary)",
+    "Inspection Points (Primary)",
+    "Torque in a cross pattern (Primary)",
+    "Leak test (Primary)",
+    "Bushing Wear (Secondary)",
+    "Gear Face Scoring (Secondary)",
+    "Seal Hardening (Secondary)",
+    "Reassembly (Secondary)",
+    "Working pressure (Secondary)",
+    "Lubricate with system fluid (Secondary)",
+    "Close (Mention)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Mechanical Seals",
+   "rationale": "Focus on seal design, failure modes, and proper handling during maintenance.",
+   "key_concepts": [
+    "Mechanical Seals (Primary)",
+    "Seal Failure Modes (Primary)",
+    "Dry Running (Never run dry) (Secondary)",
+    "Face Lapping (Faces lapped flat) (Secondary)",
+    "Replace as a Set (Replace as a set) (Secondary)",
+    "Contamination (Secondary)",
+    "Thermal Shock (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 7
+  },
+  {
+   "title": "Bearing Lubrication & Alignment",
+   "rationale": "Cover proper bearing lubrication, alignment techniques, and associated tolerances.",
+   "key_concepts": [
+    "Bearing Lubrication (Primary)",
+    "Shaft Alignment (Primary)",
+    "Alignment Tolerances (Primary)",
+    "Grease Quantity (Secondary)",
+    "Over\u2011greasing (Secondary)",
+    "Dial Indicator Method (Secondary)",
+    "Laser Alignment (Secondary)",
+    "Soft Foot (Secondary)",
+    "Offset (Secondary)",
+    "Speed (rpm) (Secondary)",
+    "Tolerance (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 7
+  },
+  {
+   "title": "Pump Teardown & Reassembly",
+   "rationale": "Guide learners through safe disassembly, inspection, and reassembly of pumps.",
+   "key_concepts": [
+    "Pump Teardown (Primary)",
+    "Inspection Points (Primary)",
+    "Torque in a cross pattern (Primary)",
+    "Leak test (Primary)",
+    "Bushing Wear (Secondary)",
+    "Gear Face Scoring (Secondary)",
+    "Seal Hardening (Secondary)",
+    "Reassembly (Secondary)",
+    "Working pressure (Secondary)",
+    "Lubricate with system fluid (Secondary)",
+    "Close (Mention)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 7
+  },
+  {
+   "title": "Instrument Calibration",
+   "rationale": "Explain the calibration chain, interval planning, and documentation required to maintain traceability of measurement equipment.",
+   "key_concepts": [
+    "Calibration chain (Primary)",
+    "Calibration Intervals (Primary)",
+    "National standard (Secondary)",
+    "Working standard (Secondary)",
+    "Default Annual Interval (Secondary)",
+    "Shortened Interval after Drop or Overload (Secondary)",
+    "Calibration (Secondary)",
+    "Drift Trend Chart (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Gearbox Inspection",
+   "rationale": "Present procedures for inspecting gearboxes and interpreting magnetic chip detector results, followed by proper reporting.",
+   "key_concepts": [
+    "Gearbox Inspection (Primary)",
+    "Magnetic chip detector (Primary)",
+    "Record all findings (Primary)",
+    "Wrap-up (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Corrosion Management",
+   "rationale": "Identify corrosion mechanisms, preventive treatments, and inspection techniques to protect structures.",
+   "key_concepts": [
+    "Corrosion Control (Primary)",
+    "Corrosion Types (Primary)",
+    "Primers and sealants (Primary)",
+    "Crevice Corrosion (Secondary)",
+    "Galvanic Corrosion (Secondary)",
+    "Pitting Corrosion (Secondary)",
+    "Drain holes kept clear (Secondary)",
+    "Prevention (Secondary)",
+    "Byte\u2011identical copy test (Mention)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Corrosion Types",
+   "rationale": "Detail the three major corrosion mechanisms and their visual indicators.",
+   "key_concepts": [
+    "Corrosion Types (Primary)",
+    "Crevice Corrosion (Secondary)",
+    "Galvanic Corrosion (Secondary)",
+    "Pitting Corrosion (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 13
+  },
+  {
+   "title": "Prevention Strategies",
+   "rationale": "Describe coating, sealing, and housekeeping practices that mitigate corrosion.",
+   "key_concepts": [
+    "Primers and sealants (Primary)",
+    "Drain holes kept clear (Secondary)",
+    "Prevention (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 13
+  },
+  {
+   "title": "Torque and Fastening Tools",
+   "rationale": "Teach proper selection, use, and data logging for click and electronic torque tools.",
+   "key_concepts": [
+    "Click wrench (Primary)",
+    "Electronic Wrenches (Primary)",
+    "Return to minimum (Secondary)",
+    "Set to value (Secondary)",
+    "Angle Control (Secondary)",
+    "Log Each Fastener (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Rigging Basics",
+   "rationale": "Cover sling angle theory, inspection criteria, and verification steps to ensure safe rigging operations.",
+   "key_concepts": [
+    "Sling Angles (Primary)",
+    "Inspection (Primary)",
+    "Rated Angle (Secondary)",
+    "Sling Tension (Secondary)",
+    "Damaged sling rejection (Secondary)",
+    "Stitching verification (Secondary)",
+    "Tag verification (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Knowledge Assessment",
+   "rationale": "Evaluate learner comprehension of the key concepts presented throughout the course and ensure readiness for practical application.",
+   "key_concepts": [
+    "Summary (Secondary)",
+    "Record all findings (Primary)",
+    "Wrap-up (Secondary)"
+   ],
+   "type": "mandatory_assessment",
+   "level": 0,
+   "parent_idx": null
+  }
+ ],
+ "all": [
+  {
+   "title": "Aerospace Maintenance Unified Course",
+   "rationale": "This course integrates the essential knowledge from multiple aerospace business units, providing a single, comprehensive curriculum for engineers and technicians.",
+   "key_concepts": [],
+   "type": "introduction",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Safety and Compliance",
+   "rationale": "Covers the fundamental safety practices required across all aerospace maintenance activities.",
+   "key_concepts": [
+    "Lockout and Tagout (Primary)",
+    "Insulation Resistance Testing (Primary)",
+    "Confined Space Entry (Primary)",
+    "PPE (Primary)",
+    "Arc\u2011Rated Clothing (Primary)",
+    "Arc Flash (Primary)",
+    "Hazards (Primary)",
+    "Current path (Primary)",
+    "Shock effects (Primary)",
+    "Controls (Primary)",
+    "Current magnitude (Primary)",
+    "Hangar Safety (Primary)",
+    "Assembly Points (Primary)",
+    "Atmospheric Testing (Secondary)",
+    "Attendant (Secondary)",
+    "Rescue Plan (Secondary)",
+    "Apply personal locks and tags (Secondary)",
+    "Identify every energy source (Secondary)",
+    "Verify zero energy before work (Secondary)"
+   ],
+   "type": "mandatory_safety",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Hydraulic Systems",
+   "rationale": "Introduces hydraulic power generation, distribution, and component servicing for aircraft.",
+   "key_concepts": [
+    "Hydraulic Systems (Primary)",
+    "Electric Pumps (Primary)",
+    "Engine-Driven Pumps (Primary)",
+    "Power Generation (Primary)",
+    "Variable displacement piston pump (Primary)",
+    "Electric Motor Pumps (Primary)",
+    "Distribution (Primary)",
+    "Fluid Handling (Primary)",
+    "Pumps (Primary)",
+    "Reservoirs (Primary)",
+    "Selector Valves (Primary)",
+    "Servicing (Primary)",
+    "Skydrol Precautions (Primary)",
+    "Bleed\u2011air pressurisation (Secondary)",
+    "Rotary\u2011type Selector Valve (Secondary)",
+    "Spool\u2011type Selector Valve (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Power Generation",
+   "rationale": "Covers engine\u2011driven and electric pump power sources.",
+   "key_concepts": [
+    "Engine-Driven Pumps (Primary)",
+    "Electric Pumps (Primary)",
+    "Power Generation (Primary)",
+    "Distribution (Primary)",
+    "Electric Pumps (Secondary)",
+    "Fluid Handling (Secondary)",
+    "Pumps (Secondary)",
+    "Reservoirs (Secondary)",
+    "Selector Valves (Secondary)",
+    "Bleed\u2011air pressurisation (Secondary)",
+    "Rotary\u2011type Selector Valve (Secondary)",
+    "Spool\u2011type Selector Valve (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 2
+  },
+  {
+   "title": "Pumps",
+   "rationale": "Details individual pump types and their operation.",
+   "key_concepts": [
+    "Engine-Driven Pumps (Primary)",
+    "Electric Pumps (Primary)",
+    "Variable displacement piston pump (Primary)",
+    "Electric Motor Pumps (Primary)",
+    "Reservoirs (Primary)",
+    "Reservoir pressurisation (Primary)",
+    "Valves (Primary)",
+    "Selector Valve (Primary)",
+    "Skydrol Precautions (Primary)",
+    "Bleed\u2011air pressurisation (Secondary)",
+    "Rotary\u2011type Selector Valve (Secondary)",
+    "Spool\u2011type Selector Valve (Secondary)",
+    "Eye protection (Secondary)",
+    "Nitrile gloves (Secondary)"
+   ],
+   "type": "technical",
+   "level": 2,
+   "parent_idx": 3
+  },
+  {
+   "title": "Reservoirs",
+   "rationale": "Describes reservoir function and associated hardware.",
+   "key_concepts": [
+    "Reservoirs (Primary)",
+    "Reservoir pressurisation (Primary)",
+    "Valves (Primary)",
+    "Selector Valve (Primary)",
+    "Skydrol Precautions (Primary)",
+    "Bleed\u2011air pressurisation (Secondary)",
+    "Rotary\u2011type Selector Valve (Secondary)",
+    "Spool\u2011type Selector Valve (Secondary)",
+    "Eye protection (Secondary)",
+    "Nitrile gloves (Secondary)",
+    "Backup Operation (Secondary)",
+    "Duty\u2011Cycle Limitation (Secondary)",
+    "Case drain return to reservoir (Secondary)",
+    "EDP operation (Secondary)"
+   ],
+   "type": "technical",
+   "level": 2,
+   "parent_idx": 3
+  },
+  {
+   "title": "Avionics Fundamentals",
+   "rationale": "Provides the basics of aircraft navigation and communication equipment.",
+   "key_concepts": [
+    "Avionics Fundamentals (Primary)",
+    "DME (Primary)",
+    "Slant range (Primary)",
+    "VOR (Primary)",
+    "VOR/DME position fixing (Primary)",
+    "Communication Systems (Primary)",
+    "Navigation Systems (Primary)",
+    "VHF Communication (Primary)",
+    "HF communication (Primary)",
+    "Parent\u2011Child Title Relationship (Secondary)",
+    "Bearing (Secondary)",
+    "118 to 137\u202fMHz AM voice band (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Communication Systems",
+   "rationale": "Covers VHF and HF voice communication methods.",
+   "key_concepts": [
+    "VHF Communication (Primary)",
+    "HF communication (Primary)",
+    "118 to 137\u202fMHz AM voice band (Secondary)",
+    "Bearing (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 6
+  },
+  {
+   "title": "Navigation Systems",
+   "rationale": "Explains VOR, DME and related positioning techniques.",
+   "key_concepts": [
+    "VOR (Primary)",
+    "VOR/DME position fixing (Primary)",
+    "DME (Primary)",
+    "Slant range (Primary)",
+    "Navigation Systems (Primary)",
+    "Parent\u2011Child Title Relationship (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 6
+  },
+  {
+   "title": "Maintenance Procedures",
+   "rationale": "Standardizes core maintenance activities across aircraft systems.",
+   "key_concepts": [
+    "Lockout and Tagout (Primary)",
+    "Insulation Resistance Testing (Primary)",
+    "Torque wrench (Primary)",
+    "Three\u2011Phase Power (Primary)",
+    "Confined Space Entry (Primary)",
+    "Pitot\u2011Static System (Primary)",
+    "Relief Valve Setting (Primary)",
+    "Battery Maintenance (Primary)",
+    "Hydraulic accumulator (Primary)",
+    "Bus Bar Protection (Primary)",
+    "ARINC 429 (Primary)",
+    "Fuel Quantity Probes (Primary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Lockout and Tagout",
+   "rationale": "Ensures energy sources are isolated before work.",
+   "key_concepts": [
+    "Lockout and Tagout (Primary)",
+    "Apply personal locks and tags (Secondary)",
+    "Identify every energy source (Secondary)",
+    "Verify zero energy before work (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 9
+  },
+  {
+   "title": "Insulation Resistance Testing",
+   "rationale": "Procedure for verifying insulation integrity.",
+   "key_concepts": [
+    "Insulation Resistance Testing (Primary)",
+    "Megger Test (Secondary)",
+    "Test Voltage (500\u202fV or 1000\u202fV) (Secondary)",
+    "Capacitance\u2011based measurement (Secondary)",
+    "Discharge the circuit after the test (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 9
+  },
+  {
+   "title": "Torque Wrench Use",
+   "rationale": "Guidelines for correct torque application.",
+   "key_concepts": [
+    "Torque wrench (Primary)",
+    "Never use as a breaker bar (Secondary)",
+    "Select a wrench in the middle of its range (Secondary)",
+    "Store at the lowest setting (Secondary)",
+    "Capacitance\u2011based fuel level measurement (Secondary)",
+    "Compensator (density correction) (Secondary)",
+    "Intrinsically safe wiring (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 9
+  },
+  {
+   "title": "Three\u2011Phase Power",
+   "rationale": "Covers electrical power distribution and safety.",
+   "key_concepts": [
+    "Three\u2011Phase Power (Primary)",
+    "Line\u2011to\u2011Phase Voltage Relationship (Secondary)",
+    "Phase Angle (120\u00b0 separation) (Secondary)",
+    "Balanced Loads (Secondary)",
+    "Neutral Current (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 9
+  },
+  {
+   "title": "Confined Space Entry",
+   "rationale": "Procedures for safe entry into confined environments.",
+   "key_concepts": [
+    "Confined Space Entry (Primary)",
+    "Atmospheric Testing (Secondary)",
+    "Attendant (Secondary)",
+    "Rescue Plan (Secondary)",
+    "Permit Expiration (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 9
+  },
+  {
+   "title": "Pitot\u2011Static Systems",
+   "rationale": "Maintenance of pressure measurement equipment.",
+   "key_concepts": [
+    "Pitot\u2011Static System (Primary)",
+    "Pitot tube (total pressure measurement) (Secondary)",
+    "Static port (ambient pressure measurement) (Secondary)",
+    "Leak check procedure (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 9
+  },
+  {
+   "title": "Relief Valve Setting",
+   "rationale": "Adjustment and verification of relief devices.",
+   "key_concepts": [
+    "Relief Valve Setting (Primary)",
+    "Weakest Component Rating (Secondary)",
+    "Calibrated Gauge (Secondary)",
+    "Seal the Adjustment (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 9
+  },
+  {
+   "title": "Battery Maintenance",
+   "rationale": "Ensures safe handling and performance of aircraft batteries.",
+   "key_concepts": [
+    "Battery Maintenance (Primary)",
+    "Avoid mixing cell chemistries (Secondary)",
+    "Electrolyte Level Check on vented cells (Secondary)",
+    "Terminal cleaning and proper torque (Secondary)",
+    "Ventilation during charging (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 9
+  },
+  {
+   "title": "Hydraulic Accumulator",
+   "rationale": "Inspection and servicing of hydraulic energy storage.",
+   "key_concepts": [
+    "Hydraulic accumulator (Primary)",
+    "Accumulator types: bladder, piston, diaphragm (Secondary)",
+    "Energy storage principle (pressurised gas against fluid) (Secondary)",
+    "Pre\u2011charge verification (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 9
+  },
+  {
+   "title": "Bus Bar Protection",
+   "rationale": "Protection schemes for high\u2011current distribution.",
+   "key_concepts": [
+    "Bus Bar Protection (Primary)",
+    "Current Transformers (CT) (Secondary)",
+    "Differential protection scheme (Secondary)",
+    "CT polarity (Secondary)",
+    "Zone boundaries (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 9
+  },
+  {
+   "title": "ARINC 429",
+   "rationale": "Data bus fundamentals for avionics communication.",
+   "key_concepts": [
+    "ARINC 429 (Primary)",
+    "32\u2011bit word format (label, SDI, data, SSM, parity) (Secondary)",
+    "Unidirectional serial bus (one transmitter) (Secondary)",
+    "Data rates (low\u2011speed 12.5\u202fkbps, high\u2011speed 100\u202fkbps) (Secondary)",
+    "Receiver capacity (up to 20 receivers per transmitter) (Secondary)",
+    "Parity bit (odd) (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 9
+  },
+  {
+   "title": "Fuel Quantity Probes",
+   "rationale": "Verification of fuel measurement systems.",
+   "key_concepts": [
+    "Fuel Quantity Probes (Primary)",
+    "Megger test (Secondary)",
+    "Test voltage (500\u202fV or 1000\u202fV) (Secondary)",
+    "Discharge circuit after test (Secondary)",
+    "Record temperature with reading (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 9
+  },
+  {
+   "title": "Energy Systems",
+   "rationale": "Covers turbine\u2011driven power generation and distribution equipment.",
+   "key_concepts": [
+    "Power Systems Overview (Primary)",
+    "Turbine Types (Primary)",
+    "Distribution (Primary)",
+    "Switchgear (Primary)",
+    "Circuit Breaker (Primary)",
+    "Breaker Ratings (Primary)",
+    "Excitation (Primary)",
+    "Generators (Primary)",
+    "Prime Movers (Primary)",
+    "Synchronous Machines (Primary)",
+    "Rotor (Primary)",
+    "Excitation Systems (Primary)",
+    "Stator (Primary)",
+    "Gas Turbine (Secondary)",
+    "Hydro Turbine (Secondary)",
+    "Steam Turbine (Secondary)",
+    "Short\u2011Circuit Interrupting Capacity (Secondary)",
+    "Brushless Excitation (Secondary)",
+    "Static Excitation (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Generation",
+   "rationale": "Details turbine\u2011driven generators and prime movers.",
+   "key_concepts": [
+    "Turbine Types (Primary)",
+    "Prime Movers (Primary)",
+    "Generators (Primary)",
+    "Excitation (Primary)",
+    "Synchronous Machines (Primary)",
+    "Rotor (Primary)",
+    "Excitation Systems (Primary)",
+    "Stator (Primary)",
+    "Gas Turbine (Secondary)",
+    "Hydro Turbine (Secondary)",
+    "Steam Turbine (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 22
+  },
+  {
+   "title": "Synchronous Machines",
+   "rationale": "Core components of generator sets.",
+   "key_concepts": [
+    "Synchronous Machines (Primary)",
+    "Rotor (Primary)",
+    "Stator (Primary)",
+    "Excitation (Primary)",
+    "Excitation Systems (Primary)",
+    "Brushless Excitation (Secondary)",
+    "Static Excitation (Secondary)"
+   ],
+   "type": "technical",
+   "level": 2,
+   "parent_idx": 23
+  },
+  {
+   "title": "Distribution",
+   "rationale": "Power distribution hardware and protection.",
+   "key_concepts": [
+    "Distribution (Primary)",
+    "Switchgear (Primary)",
+    "Circuit Breaker (Primary)",
+    "Breaker Ratings (Primary)",
+    "Short\u2011Circuit Interrupting Capacity (Secondary)",
+    "Breaker Ratings (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 22
+  },
+  {
+   "title": "Facilities Safety",
+   "rationale": "Addresses general workplace safety, PPE, and hangar operations.",
+   "key_concepts": [
+    "PPE (Primary)",
+    "Arc\u2011Rated Clothing (Primary)",
+    "Hazards (Primary)",
+    "Current path (Primary)",
+    "Arc flash rating (Secondary)",
+    "Layering for increased protection (Secondary)",
+    "Shock effects (Primary)",
+    "Controls (Primary)",
+    "Shock (Primary)",
+    "Current magnitude (Primary)",
+    "Hangar Safety (Primary)",
+    "Assembly Points (Primary)",
+    "North Apron (Secondary)",
+    "South Apron (Secondary)",
+    "Atmospheric Testing (Secondary)",
+    "Attendant (Secondary)",
+    "Rescue Plan (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Personal Protective Equipment",
+   "rationale": "Selection and use of protective clothing.",
+   "key_concepts": [
+    "PPE (Primary)",
+    "Arc\u2011Rated Clothing (Primary)",
+    "Layering for increased protection (Secondary)",
+    "Shock effects (Primary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 26
+  },
+  {
+   "title": "Arc Flash and Electrical Hazards",
+   "rationale": "Guidelines for preventing arc\u2011flash incidents.",
+   "key_concepts": [
+    "Arc flash rating (Secondary)",
+    "Current path (Primary)",
+    "Current magnitude (Primary)",
+    "Shock (Primary)",
+    "Controls (Primary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 26
+  },
+  {
+   "title": "Hangar Operations",
+   "rationale": "Safety considerations for hangar environments.",
+   "key_concepts": [
+    "Hangar Safety (Primary)",
+    "Assembly Points (Primary)",
+    "North Apron (Secondary)",
+    "South Apron (Secondary)",
+    "Atmospheric Testing (Secondary)",
+    "Attendant (Secondary)",
+    "Rescue Plan (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 26
+  },
+  {
+   "title": "Metrology & Calibration",
+   "rationale": "Establishes calibration standards and intervals for test equipment.",
+   "key_concepts": [
+    "Calibration chain (Primary)",
+    "Calibration Intervals (Primary)",
+    "National standard (Secondary)",
+    "Working standard (Secondary)",
+    "Default Annual Interval (Secondary)",
+    "Shortened Interval after Drop or Overload (Secondary)",
+    "Calibration (Secondary)",
+    "Drift Trend Chart (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Calibration Process",
+   "rationale": "Steps to maintain traceability to national standards.",
+   "key_concepts": [
+    "Calibration chain (Primary)",
+    "National standard (Secondary)",
+    "Working standard (Secondary)",
+    "Calibration Intervals (Primary)",
+    "Default Annual Interval (Secondary)",
+    "Shortened Interval after Drop or Overload (Secondary)",
+    "Drift Trend Chart (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 30
+  },
+  {
+   "title": "Tooling & Rigging",
+   "rationale": "Covers torque tools, click wrenches, electronic wrenches, and rigging best practices.",
+   "key_concepts": [
+    "Torque Tools (Primary)",
+    "Click wrench (Primary)",
+    "Electronic Wrenches (Primary)",
+    "Return to minimum (Secondary)",
+    "Set to value (Secondary)",
+    "Angle Control (Secondary)",
+    "Log Each Fastener (Secondary)",
+    "Sling Angles (Primary)",
+    "Inspection (Primary)",
+    "Rated Angle (Secondary)",
+    "Sling Tension (Secondary)",
+    "Damaged sling rejection (Secondary)",
+    "Stitching verification (Secondary)",
+    "Tag verification (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Torque Tools",
+   "rationale": "Selection and use of click and electronic wrenches.",
+   "key_concepts": [
+    "Click wrench (Primary)",
+    "Electronic Wrenches (Primary)",
+    "Return to minimum (Secondary)",
+    "Set to value (Secondary)",
+    "Angle Control (Secondary)",
+    "Log Each Fastener (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 32
+  },
+  {
+   "title": "Rigging Basics",
+   "rationale": "Guidelines for safe sling selection and inspection.",
+   "key_concepts": [
+    "Sling Angles (Primary)",
+    "Inspection (Primary)",
+    "Rated Angle (Secondary)",
+    "Sling Tension (Secondary)",
+    "Damaged sling rejection (Secondary)",
+    "Stitching verification (Secondary)",
+    "Tag verification (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 32
+  },
+  {
+   "title": "Corrosion Control",
+   "rationale": "Techniques to prevent and mitigate corrosion on aircraft structures.",
+   "key_concepts": [
+    "Corrosion Control (Primary)",
+    "Corrosion Types (Primary)",
+    "Primers and sealants (Primary)",
+    "Crevice Corrosion (Secondary)",
+    "Galvanic Corrosion (Secondary)",
+    "Pitting Corrosion (Secondary)",
+    "Drain holes kept clear (Secondary)",
+    "Prevention (Secondary)",
+    "Byte\u2011identical copy test (Mention)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Corrosion Types",
+   "rationale": "Descriptions of common corrosion mechanisms.",
+   "key_concepts": [
+    "Crevice Corrosion (Secondary)",
+    "Galvanic Corrosion (Secondary)",
+    "Pitting Corrosion (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 35
+  },
+  {
+   "title": "Prevention",
+   "rationale": "Best practices to avoid corrosion.",
+   "key_concepts": [
+    "Primers and sealants (Primary)",
+    "Drain holes kept clear (Secondary)",
+    "Prevention (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 35
+  },
+  {
+   "title": "Knowledge Assessment",
+   "rationale": "Evaluates comprehension of safety, system operation, and maintenance procedures.",
+   "key_concepts": [
+    "Review Questions (Primary)",
+    "Test (Primary)",
+    "Knowledge Check (Secondary)"
+   ],
+   "type": "mandatory_assessment",
+   "level": 0,
+   "parent_idx": null
+  }
+ ]
+}

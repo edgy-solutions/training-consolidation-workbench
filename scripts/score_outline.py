@@ -7,16 +7,19 @@ persisted. Search is a local BM25 over slide text, standing in for the live BM25
 (`--search fixture` uses the fixture reader's word-overlap search instead).
 
 The outline itself comes from the model, from a recording of an earlier model run, or from the
-generator's own no-model fallback:
+generator's own no-model fallback. The committed baseline (tests/fixtures/outline_score/
+baseline-2026-12-08: one model run of gpt-oss-128k:120b) is what every change is compared against:
 
-    uv run python scripts/score_outline.py --record tmp/outline-score/baseline   # model run, saved
-    uv run python scripts/score_outline.py --replay tmp/outline-score/baseline   # same outline again
-    uv run python scripts/score_outline.py --harmonizer fallback                 # no model
-    uv run python scripts/score_outline.py --compare before.json after.json      # three lines
+    B=tests/fixtures/outline_score/baseline-2026-12-08
+    uv run python scripts/score_outline.py --replay $B --out tmp/outline-score/after   # placement change
+    uv run python scripts/score_outline.py --record tmp/outline-score/new              # outline change (model)
+    uv run python scripts/score_outline.py --harmonizer fallback                       # no model
+    uv run python scripts/score_outline.py --compare $B/scores.json tmp/outline-score/after/scores.json
 
-A placement change is scored by replaying the baseline's outline, so both sides see the same one.
-A change to the outline itself needs a fresh --record. Each run writes <out>/scores.json and prints
-a summary. The report lists fixture deck folder names and slide numbers, never slide text.
+A placement change replays the baseline's outline, so both sides see the same one; a change to the
+outline itself needs a fresh --record. Model runs need the LLM env pointed at wb's assigned
+endpoint. Each run writes <out>/scores.json and prints a summary. Reports list fixture deck folder
+names and slide numbers, never slide text.
 """
 import argparse
 import contextlib
@@ -430,18 +433,21 @@ def summary(res):
 def compare(before, after):
     b = {r["scenario"]: r for r in json.loads(Path(before).read_text())["results"]}
     a = {r["scenario"]: r for r in json.loads(Path(after).read_text())["results"]}
-    tot = lambda rs, f: sum(f(r) for r in rs.values())  # noqa: E731
-    keys = sorted(set(a) & set(b))
-    bs, as_ = {k: b[k] for k in keys}, {k: a[k] for k in keys}
-    print(f"placed: {tot(bs, lambda r: r['slides']['placed'])} -> {tot(as_, lambda r: r['slides']['placed'])}"
-          f" of {tot(as_, lambda r: r['slides']['ingested'])} slides;"
-          f" unplaced {tot(bs, lambda r: r['slides']['unplaced'])} -> {tot(as_, lambda r: r['slides']['unplaced'])}")
-    print(f"sections: {tot(bs, lambda r: r['outline']['sections'])} -> {tot(as_, lambda r: r['outline']['sections'])};"
-          f" below top level {tot(bs, lambda r: r['outline']['sections'] - r['outline']['by_level'].get('0', 0))}"
-          f" -> {tot(as_, lambda r: r['outline']['sections'] - r['outline']['by_level'].get('0', 0))}")
-    print("slides per section (median by scenario): "
-          + ", ".join(f"{k} {bs[k]['slides_per_section'].get('median')} -> {as_[k]['slides_per_section'].get('median')}"
-                      for k in keys))
+    """Three lines. The first two are the `all` set (the others are subsets of it, so never summed);
+    the third is placed slides per set."""
+    keys = [k for k in SCENARIOS if k in a and k in b]
+    head = "all" if "all" in keys else keys[0]
+    x, y = b[head]["slides"], a[head]["slides"]
+    print(f"{head}: placed {x['placed']} -> {y['placed']} of {y['ingested']} slides;"
+          f" unplaced {x['unplaced']} -> {y['unplaced']}"
+          f" (not in the review list {x['unplaced'] - x['in_review_list']} -> {y['unplaced'] - y['in_review_list']})")
+    o, p = b[head]["outline"], a[head]["outline"]
+    m, n = b[head]["slides_per_section"], a[head]["slides_per_section"]
+    print(f"{head}: sections {o['sections']} -> {p['sections']}, below top level"
+          f" {o['sections'] - o['by_level'].get('0', 0)} -> {p['sections'] - p['by_level'].get('0', 0)};"
+          f" slides per section median {m.get('median')} -> {n.get('median')}, max {m.get('max')} -> {n.get('max')}")
+    print("placed by set: " + ", ".join(f"{k} {b[k]['slides']['placed']} -> {a[k]['slides']['placed']}"
+                                        f" of {a[k]['slides']['ingested']}" for k in keys))
 
 
 def main(argv=None):

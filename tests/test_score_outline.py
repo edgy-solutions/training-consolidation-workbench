@@ -56,3 +56,17 @@ def test_fallback_run_counts_add_up(tmp_path, capsys):
     replayed = json.loads((again / "scores.json").read_text(encoding="utf-8"))
     strip = lambda rs: [{k: v for k, v in r.items() if k != "seconds"} for r in rs]  # noqa: E731
     assert strip(replayed["results"]) == strip(data["results"])
+
+
+def test_the_committed_baseline_covers_every_set_and_compares_in_three_lines(capsys):
+    """Every change is compared against this baseline: it must stay complete and readable."""
+    so = _scorer()
+    base = ROOT / "tests" / "fixtures" / "outline_score" / "baseline-2026-12-08"
+    scores = json.loads((base / "scores.json").read_text(encoding="utf-8"))
+    outlines = json.loads((base / "outlines.json").read_text(encoding="utf-8"))
+    assert [r["scenario"] for r in scores["results"]] == list(so.SCENARIOS)
+    assert set(outlines) == set(so.SCENARIOS)
+    assert scores["meta"]["harmonizer"] == "model"
+    so.compare(base / "scores.json", base / "scores.json")
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert len(lines) == 3 and lines[0].startswith("all: placed 124 -> 124 of 575")
