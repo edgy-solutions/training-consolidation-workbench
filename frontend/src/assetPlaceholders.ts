@@ -11,7 +11,28 @@ const urlCache = new Map<string, { url: string; at: number }>();
 
 const fixtureUrl = (id: string) => `fixture://images/${id}`;
 
+// Formula images are stored with api-relative links (/source/formula.png?tex=...), in markdown or in an
+// <img src="..."> a resize wrote. For display they must point at the api, which may not be the UI's host.
+const FORMULA_LINK = /(\]\(|src=")(\/source\/formula\.png\?[^)"\s]*)/g;
+
+export const resolveFormulaLinks = (markdown: string): string =>
+    markdown.replace(FORMULA_LINK, (_whole, lead: string, link: string) => `${lead}${assetSrc(link)}`);
+
+export const hasFormulaLinks = (markdown: string): boolean => markdown.includes('/source/formula.png?');
+
+/** Inverse for the editor: a displayed formula URL back to its stored api-relative link, else null. */
+export function formulaFromUrl(url: string): string | null {
+    let parsed: URL;
+    try {
+        parsed = new URL(url, 'http://localhost');
+    } catch {
+        return null;
+    }
+    return parsed.pathname.endsWith('/source/formula.png') && parsed.search ? `/source/formula.png${parsed.search}` : null;
+}
+
 export async function resolveAssetPlaceholders(markdown: string): Promise<string> {
+    markdown = resolveFormulaLinks(markdown);
     const ids = [...new Set([...markdown.matchAll(PLACEHOLDER)].map(m => m[1]))];
     if (ids.length === 0) return markdown;
 
@@ -68,7 +89,7 @@ export function useResolvedMarkdown(markdown: string | undefined): string {
 
     useEffect(() => {
         PLACEHOLDER.lastIndex = 0;
-        if (!PLACEHOLDER.test(source)) return;
+        if (!PLACEHOLDER.test(source) && !hasFormulaLinks(source)) return;
         let cancelled = false;
         resolveAssetPlaceholders(source).then(text => {
             if (!cancelled) setResolved({ source, text });

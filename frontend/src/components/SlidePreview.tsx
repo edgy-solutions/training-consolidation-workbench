@@ -3,6 +3,28 @@ import type { LayoutArchetype } from './LayoutContext';
 import clsx from 'clsx';
 import { marked } from 'marked';
 import { useResolvedMarkdown } from '../assetPlaceholders';
+import { FORMULA_ROUTE } from '../api';
+
+// A formula image is drawn at a fixed resolution, so its pixel size says how big its text is. Stretching
+// each one to the column width would blow a short fraction up far past a long equation's text; instead every
+// formula keeps the same scale (natural size x FORMULA_PREVIEW_SCALE), never wider than its box.
+const FORMULA_PREVIEW_SCALE = 0.3;
+
+const FigureImg: React.FC<{ src?: string; alt?: string; className: string }> = ({ src, alt, className }) => {
+    const [width, setWidth] = React.useState<number | undefined>(undefined);
+    if (!src?.includes(FORMULA_ROUTE)) {
+        return <img src={src} alt={alt} className={className} />;
+    }
+    return (
+        <img
+            src={src}
+            alt={alt}
+            className="block max-w-full h-auto mx-auto my-2"
+            style={width ? { width } : { visibility: 'hidden' }}
+            onLoad={e => setWidth(Math.round(e.currentTarget.naturalWidth * FORMULA_PREVIEW_SCALE))}
+        />
+    );
+};
 
 interface TiptapNode {
     type: string;
@@ -106,7 +128,7 @@ const DocumentaryLayout: React.FC<{ content?: TiptapNode; markdown?: string; tit
                 <div className="flex-1">
                     {textContent}
                     {images.map((img, idx) => (
-                        <img
+                        <FigureImg
                             key={idx}
                             src={img.src}
                             alt={img.alt}
@@ -168,7 +190,7 @@ const SplitLayout: React.FC<{ content?: TiptapNode; markdown?: string; title?: s
                 <div className="bg-slate-50 p-3 rounded-md overflow-auto">
                     {leftText}
                     {leftImages.map((img, idx) => (
-                        <img key={idx} src={img.src} alt={img.alt} className="w-full rounded-md shadow-sm my-2" />
+                        <FigureImg key={idx} src={img.src} alt={img.alt} className="w-full rounded-md shadow-sm my-2" />
                     ))}
                 </div>
                 <div className="bg-slate-100 p-3 rounded-md overflow-auto">
@@ -176,7 +198,7 @@ const SplitLayout: React.FC<{ content?: TiptapNode; markdown?: string; title?: s
                         <>
                             {rightText}
                             {rightImages.map((img, idx) => (
-                                <img key={idx} src={img.src} alt={img.alt} className="max-w-full max-h-48 rounded-md shadow-sm" />
+                                <FigureImg key={idx} src={img.src} alt={img.alt} className="max-w-full max-h-48 rounded-md shadow-sm" />
                             ))}
                         </>
                     ) : (

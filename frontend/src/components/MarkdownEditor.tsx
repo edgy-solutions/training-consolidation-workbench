@@ -4,13 +4,13 @@ import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import Link from '@tiptap/extension-link';
 import Image from '@tiptap/extension-image';
-import { Bold, Italic, List, ListOrdered, Heading2, Link as LinkIcon, Code, X } from 'lucide-react';
+import { Bold, Italic, List, ListOrdered, Heading2, Link as LinkIcon, Code, X, Sigma } from 'lucide-react';
 import clsx from 'clsx';
 import { marked } from 'marked';
 import TurndownService from 'turndown';
 import { useLayout } from './LayoutContext';
-import { api } from '../api';
-import { placeholderFromUrl, resolveAssetPlaceholders } from '../assetPlaceholders';
+import { api, assetSrc, checkFormula, formulaLink } from '../api';
+import { formulaFromUrl, placeholderFromUrl, resolveAssetPlaceholders, resolveFormulaLinks } from '../assetPlaceholders';
 
 // ... (other code)
 
@@ -82,7 +82,12 @@ turndownService.addRule('images', {
         // Deck image placeholders go back to {{id}}, never the signed URL
         const placeholder = placeholderFromUrl(rawSrc);
         if (placeholder) return placeholder;
-        const src = toStableUrl(rawSrc); // Convert to stable URL
+        // A formula goes back to its api-relative link; its alt is the LaTeX, so escape what markdown would eat
+        const formula = formulaFromUrl(rawSrc);
+        if (formula && !img.getAttribute('width')) {
+            return `![${(img.alt || '').replace(/([\\[\]])/g, '\\$1')}](${formula})`;
+        }
+        const src = formula ?? toStableUrl(rawSrc); // Convert to stable URL
         const title = (img.title || '').replace(/"/g, '&quot;'); // Escape quotes in TITLE
         const width = img.getAttribute('width');
 
@@ -235,6 +240,11 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
     const [viewMode, setViewMode] = useState<'wysiwyg' | 'markdown'>('wysiwyg');
     const [markdownText, setMarkdownText] = useState(content);
     const [resolvedContent, setResolvedContent] = useState<string | null>(null);
+    // Insert formula: LaTeX drawn by the api as an image; the image keeps the LaTeX as its alt text
+    const [formulaOpen, setFormulaOpen] = useState(false);
+    const [formulaTex, setFormulaTex] = useState('');
+    const [formulaError, setFormulaError] = useState<string | null>(null);
+    const [formulaBusy, setFormulaBusy] = useState(false);
 
     /**
      * Resolve minio:// URLs in markdown to fresh presigned URLs.
@@ -261,7 +271,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
             for (const [stable, presigned] of Object.entries(urlMap)) {
                 // Escape special regex chars in the stable URL
                 const escaped = stable.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                resolved = resolved.replace(new RegExp(escaped, 'g'), presigned);
+                resolved = resolved.replace(new RegExp(escaped, 'g'), assetSrc(presigned) ?? presigned);
             }
 
             return resolved;
@@ -374,7 +384,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
                         const coordinates = view.posAtCoords({ left: event.clientX, top: event.clientY });
                         const dropPos = coordinates ? coordinates.pos : view.state.selection.from;
                         const { schema } = view.state;
-                        const node = schema.nodes.image.create({ src: asset.url, alt: altText });
+                        // The api's links are api-relative; assetSrc points them at the api, which may not be the UI's host.
+                        const node = schema.nodes.image.create({ src: assetSrc(asset.url), alt: altText });
                         const transaction = view.state.tr.insert(dropPos, node);
                         view.dispatch(transaction);
                         event.preventDefault();
@@ -459,6 +470,22 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
         console.log('[MarkdownEditor] Content updated from props successfully');
     }, [resolvedContent, editor, content]);
 
+    const insertFormula = async () => {
+        const tex = formulaTex.trim();
+        if (!editor || !tex || formulaBusy) return;
+        setFormulaBusy(true);
+        const problem = await checkFormula(tex);
+        setFormulaBusy(false);
+        if (problem) {
+            setFormulaError(problem); // never insert an image the api can't draw
+            return;
+        }
+        editor.chain().focus().insertContent({ type: 'image', attrs: { src: assetSrc(formulaLink(tex)), alt: tex } }).run();
+        setFormulaTex('');
+        setFormulaError(null);
+        setFormulaOpen(false);
+    };
+
     if (!editor) {
         return <div className="p-4 text-slate-400 text-sm">Loading editor...</div>;
     }
@@ -538,6 +565,16 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
                             >
                                 <LinkIcon size={14} />
                             </button>
+                            <button
+                                onClick={() => { setFormulaOpen(!formulaOpen); setFormulaError(null); }}
+                                className={clsx(
+                                    'p-1.5 rounded hover:bg-slate-200 transition-colors',
+                                    formulaOpen ? 'bg-slate-200 text-brand-teal' : 'text-slate-600'
+                                )}
+                                title="Insert formula (LaTeX)"
+                            >
+                                <Sigma size={14} />
+                            </button>
                         </>
                     )}
                 </div>
@@ -553,6 +590,44 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
                 </button>
             </div>
 
+            {formulaOpen && viewMode === 'wysiwyg' && (
+                <div className="p-2 bg-slate-50 border-b border-slate-200 space-y-1">
+                    <div className="flex items-center gap-2">
+                        <input
+                            autoFocus
+                            value={formulaTex}
+                            onChange={(e) => { setFormulaTex(e.target.value); setFormulaError(null); }}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') { e.preventDefault(); insertFormula(); }
+                                if (e.key === 'Escape') { setFormulaOpen(false); }
+                            }}
+                            placeholder="LaTeX, e.g. F_n = \sqrt{K/M}"
+                            className="flex-1 px-2 py-1 font-mono text-sm border border-slate-300 rounded focus:outline-none focus:border-brand-teal"
+                        />
+                        <button
+                            onClick={insertFormula}
+                            disabled={formulaBusy || !formulaTex.trim()}
+                            className="px-2 py-1 text-xs font-medium text-white bg-brand-teal rounded disabled:opacity-50"
+                        >
+                            {formulaBusy ? 'Drawing…' : 'Insert'}
+                        </button>
+                        <button
+                            onClick={() => setFormulaOpen(false)}
+                            className="px-2 py-1 text-xs text-slate-600 hover:bg-slate-200 rounded"
+                        >
+                            Cancel
+                        </button>
+                    </div>
+                    {formulaError ? (
+                        <div className="text-xs text-red-600">{formulaError}</div>
+                    ) : (
+                        <div className="text-[10px] text-slate-500">
+                            One line per formula. Fractions, roots, Greek letters, sub- and superscripts, accents (\dot, \ddot, \hat).
+                        </div>
+                    )}
+                </div>
+            )}
+
             {/* Editor Content */}
             {viewMode === 'wysiwyg' ? (
                 <EditorContent editor={editor} className="bg-white" />
@@ -564,7 +639,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
                         setMarkdownText(newMarkdown);
 
                         // Update TipTap editor with new markdown
-                        const html = marked.parse(newMarkdown || '') as string;
+                        const html = marked.parse(resolveFormulaLinks(newMarkdown || '')) as string;
                         editor.commands.setContent(html);
 
                         // Save

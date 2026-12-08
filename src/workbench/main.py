@@ -858,6 +858,21 @@ def get_fixture_asset(name: str, exp: Optional[str] = None, sig: Optional[str] =
     return Response(content=asset[0], media_type=asset[1], headers=headers)
 
 
+@app.get("/source/formula.png")
+def get_formula_png(tex: str = Query("", max_length=1000)):
+    """One LaTeX expression drawn as a PNG (transparent, dark text) by matplotlib's math renderer.
+    Token-free like the asset links, because <img> sends no bearer: it renders only the caller's own string
+    (capped in length, cached, no TeX engine), reads no store and reveals nothing. 422 with a message when
+    the expression can't be drawn, so the editor can say why instead of inserting a broken image."""
+    from fastapi.responses import JSONResponse, Response
+    from src.publishing.formula import FormulaError, render_formula
+    try:
+        png = render_formula(tex)
+    except FormulaError as e:
+        return JSONResponse(status_code=422, content={"detail": str(e)})
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
 # The api holds the shared Neo4j admin credential; these routes add edges onto the platform's Slide nodes,
 # so they are held unless enabled (ADR-0060 section 4.3 moves those edges into the workbench's own records).
 # Every POST/PUT/PATCH/DELETE carries this guard or is in READ_ONLY_POSTS (tests/test_gap_wb_store_writes.py).

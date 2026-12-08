@@ -6,6 +6,24 @@ export const API_URL = runtimeEnv('VITE_API_URL') || 'http://localhost:8000';
 
 // Fixture assets come back as backend-relative paths
 export const assetSrc = (url?: string) => (url?.startsWith('/') ? `${API_URL}${url}` : url);
+
+// A formula is stored as an ordinary markdown image whose api-relative link carries its LaTeX; the api draws
+// it (src/publishing/formula.py). ( and ) are encoded too, so the markdown link around it stays intact.
+export const FORMULA_ROUTE = '/source/formula.png';
+export const formulaLink = (tex: string) =>
+    `${FORMULA_ROUTE}?tex=${encodeURIComponent(tex).replace(/\(/g, '%28').replace(/\)/g, '%29')}`;
+
+/** null when the api can draw the formula, else a message saying why it can't. */
+export async function checkFormula(tex: string): Promise<string | null> {
+    try {
+        const res = await fetch(assetSrc(formulaLink(tex))!);
+        if (res.ok) return null;
+        const body = await res.json().catch(() => null);
+        return body?.detail || `The formula service answered ${res.status}.`;
+    } catch {
+        return 'Could not reach the formula service.';
+    }
+}
 // The deck's own number when the API sent it; else the id's `_pN` suffix; else the id itself.
 export const slideLabel = (id: string, number?: number) => `Slide ${number ?? id.match(/_p(\d+)$/)?.[1] ?? id}`;
 

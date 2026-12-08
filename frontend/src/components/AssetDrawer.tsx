@@ -67,7 +67,7 @@ export const AssetDrawer: React.FC<AssetDrawerProps> = ({ slideIds, onInsert }) 
 
     const handleDragStart = (e: React.DragEvent, image: EmbeddedImage) => {
         // Set data for drop into TipTap or other targets
-        e.dataTransfer.setData('text/plain', `![${image.filename}](${image.url})`);
+        e.dataTransfer.setData('text/plain', `![${image.filename}](${assetSrc(image.url)})`);
         e.dataTransfer.setData('application/x-asset', JSON.stringify(image));
         e.dataTransfer.effectAllowed = 'copy';
     };

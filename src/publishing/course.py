@@ -57,7 +57,8 @@ class Course:
 
 REVISITING_ROLES = {"introduction", "mandatory_safety", "mandatory_assessment"}
 
-MARKDOWN_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*([^)\s]+)[^)]*\)")
+# alt text may hold escaped brackets (a formula's LaTeX, e.g. \sqrt\[3\]{x})
+MARKDOWN_IMAGE = re.compile(r"!\[(?:\\.|[^\]\\])*\]\(\s*([^)\s]+)[^)]*\)")
 ASSET_REF = re.compile(r"\{\{\s*([^{}\s]+)\s*\}\}")
 
 
@@ -423,7 +424,15 @@ def build_course(project, nodes, lookup) -> Course:
         if not body:
             problems.append(f"leaf {where}: the body is empty")
         if len(refs) > 1:
-            problems.append(f"leaf {where}: has {len(refs)} image references and a slide holds one")
+            from src.publishing.formula import merge_formula_refs, texs_from_ref
+            merged = merge_formula_refs(refs)
+            if merged is not None:
+                refs = [merged]  # formulas only: stacked into one figure
+            elif any(texs_from_ref(r) for r in refs):
+                problems.append(f"leaf {where}: has {len(refs)} image references and a slide holds one; "
+                                "its formulas can share one picture, but not with another image")
+            else:
+                problems.append(f"leaf {where}: has {len(refs)} image references and a slide holds one")
         return Leaf(n["id"], title, concepts, body, n.get("notes") or "", Figure(refs[0]) if refs else None, sources, role)
 
     course = Course(project.get("title") or "",
