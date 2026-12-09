@@ -72,20 +72,23 @@ SCENARIOS = {
             "nested-three-levels"],
 }
 
-SECTION_CAP = 6        # _find_matching_slides_via_reader keeps the first 6 unique hits
-CONCEPTS_SEARCHED = 5  # ... from the first 5 key concepts
-HITS_PER_CONCEPT = 5   # ... 5 hits each
+# The generator's placement limits, mirrored here (a test keeps them equal). None means no limit.
+SECTION_CAP = None       # slides kept per section
+CONCEPTS_SEARCHED = None  # key concepts searched per section
+HITS_PER_CONCEPT = 10    # hits kept per concept
+EVIDENCE_FLOOR = 0.33    # raw evidence (sum of 1/(1+rank)) a section needs to claim a slide
 CONCEPTS_SHOWN = 15    # _fetch_source_outlines shows the model the top 15 per section
 
 CAUSES = [
     ("not_even_parked", "its deck gave the model nothing, so the slide is not in the review list either"),
     ("no_text", "the slide has no text, so no search can find it"),
-    ("cut_by_section_cap", f"a section's search found it, but past the first {SECTION_CAP} slides kept"),
+    ("cut_by_section_cap", f"a section's search found it, but past the {SECTION_CAP or 'no'}-slide cap"),
+    ("below_evidence_floor", f"a section's search found it, but its evidence there was under {EVIDENCE_FLOOR}"),
     ("no_concept", "the slide teaches no concept, and no section's search found it"),
     ("not_shown_to_model", "none of its concepts reached the model (section dropped, or past the top 15)"),
     ("model_left_out", "its concepts were shown to the model, but no outline section kept them"),
     ("only_in_placeholder", "its concepts are only in a section marked as having no source data"),
-    ("concept_past_first_5", f"its concepts are in a section, but past the first {CONCEPTS_SEARCHED} searched"),
+    ("concept_past_first_5", f"its concepts are in a section, but past the first {CONCEPTS_SEARCHED or 'all'} searched"),
     ("past_hit_limit", f"searched for its concept, it matched, but ranked past the first {HITS_PER_CONCEPT} hits"),
     ("search_no_match", "searched for its concept, but the concept's words are not in its text"),
     ("other", "none of the above"),
@@ -418,7 +421,7 @@ def score(name, decks, readers, deck_of, result, calls, seen, seconds):
     for c in calls:
         uniq = list(dict.fromkeys(h for q in c["searches"] for h in q["hits"]))
         hit_somewhere.update(uniq)
-        cut.update(uniq[SECTION_CAP:])
+        cut.update(uniq[SECTION_CAP:] if SECTION_CAP else [])
     queries = defaultdict(list)
     for c in calls:
         for q in c["searches"]:
@@ -436,6 +439,8 @@ def score(name, decks, readers, deck_of, result, calls, seen, seconds):
             cause = "no_text"
         elif s in cut:
             cause = "cut_by_section_cap"
+        elif s in hit_somewhere:
+            cause = "below_evidence_floor"
         elif not keys:
             cause = "no_concept"
         elif not keys & shown_keys:
@@ -455,18 +460,33 @@ def score(name, decks, readers, deck_of, result, calls, seen, seconds):
             why = f"best rank {min(ranks) + 1}" if ranks else ""
         detail.append({"deck": deck_of[s], "slide": slide["number"], "cause": cause, "why": why})
 
+    # fit: does a placed slide teach one of the key concepts of the section it was placed in?
+    teaches = {s: {_key(t["concept"]) for t in r._teaches.get(s, [])} for s, r in all_slides.items()}
+    placements = fit_placements = 0
+    fit_slides = set()
+    for sec in real_sections:
+        keys = {_key(c) for c in sec.get("key_concepts", [])}
+        for sl in sec.get("suggested_slides", []):
+            placements += 1
+            if teaches[sl["slide_id"]] & keys:
+                fit_placements += 1
+                fit_slides.add(sl["slide_id"])
+    also = sum(len(sec.get("also_relevant", [])) for sec in real_sections)
+
     per_section = [len(s.get("suggested_slides", [])) for s in real_sections]
     levels = Counter(s.get("level", 0) or 0 for s in sections)
     return {
         "scenario": name, "decks": decks, "seconds": seconds,
         "slides": {"ingested": len(all_slides), "placed": len(placed), "unplaced": len(unplaced),
                    "in_review_list": len(parked),
-                   "placed_more_than_once": sum(1 for v in placed.values() if v > 1)},
+                   "placed_more_than_once": sum(1 for v in placed.values() if v > 1),
+                   "placed_fit": len(fit_slides), "placements": placements,
+                   "placements_fit": fit_placements, "also_relevant": also},
         "unplaced_by_cause": dict(Counter(d["cause"] for d in detail).most_common()),
         "outline": {"sections": len(sections), "by_level": {str(k): v for k, v in sorted(levels.items())},
                     "placeholders": sum(1 for s in sections if s.get("is_placeholder")),
                     "with_no_slides": sum(1 for n in per_section if n == 0),
-                    "at_cap": sum(1 for n in per_section if n >= SECTION_CAP)},
+                    "at_cap": sum(1 for n in per_section if SECTION_CAP and n >= SECTION_CAP)},
         "slides_per_section": ({"min": min(per_section), "median": statistics.median(per_section),
                                 "max": max(per_section), "mean": round(statistics.mean(per_section), 2)}
                                if per_section else {}),
@@ -520,8 +540,10 @@ def summary(res):
     lines = [f"## {res['scenario']}  ({len(res['decks'])} decks, {res['seconds']}s)",
              f"slides: {s['ingested']} ingested, {s['placed']} placed, {s['unplaced']} unplaced"
              f" ({s['in_review_list']} in the review list, {s['placed_more_than_once']} placed more than once)",
+             f"fit: {s['placed_fit']} placed slides teach a key concept of a section they are in;"
+             f" {s['placements_fit']} of {s['placements']} placements; {s['also_relevant']} also-relevant listings",
              f"outline: {o['sections']} sections, by level {o['by_level']}, {o['placeholders']} placeholders,"
-             f" {o['with_no_slides']} with no slides, {o['at_cap']} at the {SECTION_CAP}-slide cap",
+             f" {o['with_no_slides']} with no slides, {o['at_cap']} at the {SECTION_CAP or 'no'}-slide cap",
              f"slides per section: {p}",
              f"source sections: {res['source_sections']}",
              model_line(res.get("model")),
@@ -529,6 +551,11 @@ def summary(res):
     for k, v in res["unplaced_by_cause"].items():
         lines.append(f"  {v:4d}  {k}")
     return "\n".join(lines)
+
+
+def _fit(slides):
+    """Placed slides that teach a key concept of their section; '?' for a run scored before fit was."""
+    return slides.get("placed_fit", "?")
 
 
 def compare(before, after):
@@ -539,7 +566,8 @@ def compare(before, after):
     keys = [k for k in SCENARIOS if k in a and k in b]
     head = next((k for k in ("pair", "all") if k in keys), keys[0])
     x, y = b[head]["slides"], a[head]["slides"]
-    print(f"{head}: placed {x['placed']} -> {y['placed']} of {y['ingested']} slides;"
+    print(f"{head}: placed {x['placed']} -> {y['placed']} of {y['ingested']} slides"
+          f" (teach a key concept of their section {_fit(x)} -> {_fit(y)});"
           f" unplaced {x['unplaced']} -> {y['unplaced']}"
           f" (not in the review list {x['unplaced'] - x['in_review_list']} -> {y['unplaced'] - y['in_review_list']})")
     o, p = b[head]["outline"], a[head]["outline"]
@@ -549,6 +577,7 @@ def compare(before, after):
           f" slides per section median {m.get('median')} -> {n.get('median')}, max {m.get('max')} -> {n.get('max')}")
     print("placed by set (model time/retries): " + ", ".join(
         f"{k} {b[k]['slides']['placed']} -> {a[k]['slides']['placed']} of {a[k]['slides']['ingested']}"
+        f" (fit {_fit(b[k]['slides'])} -> {_fit(a[k]['slides'])})"
         f" ({model_brief(b[k].get('model'))} -> {model_brief(a[k].get('model'))})" for k in keys))
 
 

@@ -55,6 +55,52 @@ def clean_concepts(concepts) -> List[str]:
 # load_dotenv() and dspy.configure() are handled in src.dspy_modules.config
 
 
+# Placement. Every key concept of a section is searched, HITS_PER_CONCEPT hits each, with no cap on
+# slides per section. A hit at rank r adds 1/(1+r) to the slide's evidence for that section. A slide
+# found by several sections gets one primary home, the section with the most evidence (ties go to the
+# earlier section), and is listed as "also relevant" in the others. Evidence is divided by the number
+# of concepts searched, so a broad section (an introduction, an assessment, a parent that lists all its
+# children's concepts) does not win every slide by having more concepts to match.
+HITS_PER_CONCEPT = 10
+CONCEPTS_SEARCHED = None  # all of a section's key concepts
+SECTION_CAP = None        # no cap on slides per section
+EVIDENCE_FLOOR = 0.33    # raw evidence a section needs to claim a slide: one hit in the top 3, or two weaker
+
+
+def _add_evidence(found: Dict, slide_id: str, concept: str, rank: int, preview: str) -> None:
+    sl = found.setdefault(slide_id, {'slide_id': slide_id, 'text_preview': preview, 'match_reason': concept,
+                                     'evidence': 0.0, 'matched_concepts': []})
+    sl['evidence'] = round(sl['evidence'] + 1 / (1 + rank), 4)
+    sl['matched_concepts'].append(concept)
+
+
+def _by_evidence(found: Dict, concepts_searched: int) -> List[Dict]:
+    """Evidence per concept searched, strongest first; equal evidence keeps the order found. A slide whose
+    raw evidence is under EVIDENCE_FLOOR (a single hit past the top 3) is not claimed by this section."""
+    kept = [sl for sl in found.values() if sl['evidence'] >= EVIDENCE_FLOOR]
+    for sl in kept:
+        sl['evidence'] = round(sl['evidence'] / max(concepts_searched, 1), 4)
+    return sorted(kept, key=lambda sl: -sl['evidence'])
+
+
+def assign_primary_homes(sections: List[Dict]) -> None:
+    """One primary home per slide. Each section's `suggested_slides` keeps the slides whose best evidence is
+    there, strongest first; the slides it also found go to `also_relevant`, with their primary section."""
+    best = {}
+    for i, sec in enumerate(sections):
+        for sl in sec.get('suggested_slides', []):
+            cur = best.get(sl['slide_id'])
+            if cur is None or sl.get('evidence', 0) > cur[1]:
+                best[sl['slide_id']] = (i, sl.get('evidence', 0))
+    for i, sec in enumerate(sections):
+        if sec.get('is_placeholder') or sec.get('is_unassigned'):
+            continue
+        found = sec.get('suggested_slides', [])
+        sec['suggested_slides'] = [sl for sl in found if best[sl['slide_id']][0] == i]
+        sec['also_relevant'] = [{**sl, 'primary_section': sections[best[sl['slide_id']][0]]['title']}
+                                for sl in found if best[sl['slide_id']][0] != i]
+
+
 class GeneratorService:
     """Service for generating consolidated curricula"""
     
@@ -169,6 +215,7 @@ class GeneratorService:
                 **section,
                 'suggested_slides': suggested_slides
             })
+        assign_primary_homes(enriched_sections)
         
         # Step 4: Calculate Unassigned Slides (Parking Lot)
         all_source_slides = self._fetch_all_slides_for_courses(source_course_ids)
@@ -414,12 +461,11 @@ class GeneratorService:
         if not key_concepts:
             return []
         if self.reader is not None:
-            return self._find_matching_slides_via_reader(key_concepts[:5], allowed_course_ids)
+            return self._find_matching_slides_via_reader(key_concepts[:CONCEPTS_SEARCHED], allowed_course_ids)
         
         unique_slides = {} # Map slide_id -> slide_data
         
-        # 1. Prioritize the first 5 concepts (usually the most important)
-        priority_concepts = key_concepts[:5]
+        priority_concepts = key_concepts[:CONCEPTS_SEARCHED]
         
         print(f"DEBUG: Searching for concepts: {priority_concepts} in courses: {allowed_course_ids}")
 
@@ -443,7 +489,7 @@ class GeneratorService:
                 ).with_near_text({
                     "concepts": [concept],
                     "certainty": 0.5  # Lowered from 0.65 for debugging
-                }).with_limit(5) # Increased limit for debugging
+                }).with_limit(HITS_PER_CONCEPT)
                 
                 if where_filter:
                     query = query.with_where(where_filter)
@@ -454,37 +500,31 @@ class GeneratorService:
                     hits = response["data"]["Get"]["SlideText"]
                     print(f"DEBUG: Concept '{concept}' found {len(hits)} hits")
                     if hits:
-                        for hit in hits:
+                        for rank, hit in enumerate(hits):
                             sid = hit['slide_id']
                             print(f"DEBUG: Hit: {sid} (Course: {hit.get('course_id')})")
-                            if sid not in unique_slides:
-                                unique_slides[sid] = {
-                                    'slide_id': sid,
-                                    'text_preview': hit['text'][:100] + "...",
-                                    'match_reason': concept
-                                }
+                            _add_evidence(unique_slides, sid, concept, rank, hit['text'][:100] + "...")
                 else:
                     print(f"DEBUG: Unexpected Weaviate response: {response}")
 
             except Exception as e:
                 print(f"Search failed for concept '{concept}': {e}")
 
-        # Return list (limit to reasonable number, e.g. 6 slides max per section)
-        return list(unique_slides.values())[:6]
+        return _by_evidence(unique_slides, len(priority_concepts))
     
     def _find_matching_slides_via_reader(self, concepts: List[str], allowed_course_ids: List[str] = None) -> List[Dict]:
         """The reader's search (live: BM25 on DocumentChunk, contract §6), one concept at a time, deduplicated."""
         unique_slides = {}
         for concept in concepts:
             try:
-                ids = self.reader.search(concept, allowed_course_ids or None, 5)
+                ids = self.reader.search(concept, allowed_course_ids or None, HITS_PER_CONCEPT)
             except Exception as e:
                 print(f"Search failed for concept '{concept}': {e}")
                 continue
             print(f"DEBUG: Concept '{concept}' found {len(ids)} hits")
-            for sid in ids:
-                unique_slides.setdefault(sid, {'slide_id': sid, 'text_preview': '', 'match_reason': concept})
-        return list(unique_slides.values())[:6]
+            for rank, sid in enumerate(ids):
+                _add_evidence(unique_slides, sid, concept, rank, '')
+        return _by_evidence(unique_slides, len(concepts))
 
     def _persist_project(self, sections: List[Dict], title: str = "New Curriculum", user_id: Optional[str] = None,
                          source_deck_ids: Optional[List[str]] = None) -> str:
