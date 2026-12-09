@@ -120,6 +120,20 @@ def test_the_committed_baseline_covers_every_set_and_compares_in_three_lines(cap
     assert len(lines) == 3 and lines[0].startswith("all: placed 124 -> 124 of 575")
 
 
+def test_the_realistic_baseline_is_one_model_run_of_pair_and_four(capsys):
+    """Step 1 is scored against this one: pair leads, four is the next size up."""
+    so = _scorer()
+    base = ROOT / "tests" / "fixtures" / "outline_score" / "baseline-2026-12-09-realistic"
+    scores = json.loads((base / "scores.json").read_text(encoding="utf-8"))
+    outlines = json.loads((base / "outlines.json").read_text(encoding="utf-8"))
+    assert [r["scenario"] for r in scores["results"]] == list(REALISTIC)
+    assert set(outlines) == set(REALISTIC)
+    assert scores["meta"]["harmonizer"] == "model" and scores["meta"]["replayed_from"] is None
+    so.compare(base / "scores.json", base / "scores.json")
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert len(lines) == 3 and lines[0].startswith("pair: placed 38 -> 38 of 80")
+
+
 def test_model_time_and_retries_sit_next_to_the_placement_numbers():
     sc = _scorer()
     unmeasured = sc.model_calls({"mode": "replay", "input": [{"a": 1}]})

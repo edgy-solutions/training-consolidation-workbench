@@ -18,8 +18,9 @@ baseline-2026-12-08: one model run of gpt-oss-128k:120b) is what every change is
 
 A placement change replays the baseline's outline, so both sides see the same one; a change to the
 outline itself needs a fresh --record. The realistic sets (pair, four: slices of the long decks, see
-SCENARIOS) came after that baseline and have their own recording; a replay runs only the sets its
-recording holds, and --compare leads with pair when both sides have it. Model runs need the LLM env pointed at wb's assigned
+SCENARIOS) came after that baseline and have their own, tests/fixtures/outline_score/
+baseline-2026-12-09-realistic (one model run, the same model), which step 1 is scored against first;
+a replay runs only the sets its recording holds, and --compare leads with pair when both sides have it. Model runs need the LLM env pointed at wb's assigned
 endpoint. Each run writes <out>/scores.json and prints a summary. Reports list fixture deck folder
 names and slide numbers, never slide text.
 
