@@ -203,6 +203,13 @@ def get_course_slides(course_id: str):
 
 @app.get("/source/course/{course_id}/sections", response_model=List[Dict[str, Any]], dependencies=[Depends(require_platform_reader)])
 def get_course_sections(course_id: str):
+    """ALL sections of a course. Logs the count, so a 200 with nothing in it shows in the api log."""
+    sections = _course_sections(course_id)
+    print(f"[sections] {course_id}: {len(sections)} section(s){' (EMPTY)' if not sections else ''}")
+    return sections
+
+
+def _course_sections(course_id: str):
     """
     Returns ALL sections (including nested subsections) for a specific course.
     Uses pre-computed concept summaries or COVERS relationships.
