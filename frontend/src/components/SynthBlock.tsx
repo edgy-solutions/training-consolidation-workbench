@@ -17,6 +17,66 @@ import type { LayoutArchetype } from './LayoutContext';
 
 // Reuse the SortableThumbnail from previous implementation (will need to export/move it or redefine)
 // For now, I'll redefine a simpler version or import if I extract it. 
+// Slides placed in another section, where their evidence is stronger. Read-only: not draggable, not removable.
+const ALSO_RELEVANT_SHOWN = 12;
+
+const AlsoRelevant: React.FC<{ ids: string[] }> = ({ ids }) => {
+    const [open, setOpen] = useState(false);
+    const [urls, setUrls] = useState<Record<string, string>>({});
+    const setActiveSlideId = useAppStore(state => state.setActiveSlideId);
+    const shown = ids.slice(0, ALSO_RELEVANT_SHOWN);
+
+    useEffect(() => {
+        if (!open) return;
+        let cancelled = false;
+        (async () => {
+            for (const id of ids.slice(0, ALSO_RELEVANT_SHOWN)) {
+                try {
+                    const details = await api.getSlideDetails(id);
+                    if (!cancelled) setUrls(prev => ({ ...prev, [id]: details.s3_url }));
+                } catch (e) { console.error(e); }
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [open, ids]);
+
+    return (
+        <div className="mt-2">
+            <button
+                type="button"
+                onClick={() => setOpen(o => !o)}
+                title="Placed in another section, where its evidence is stronger"
+                className="flex items-center gap-1 text-[10px] font-medium text-slate-500 hover:text-brand-teal"
+            >
+                {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                Also relevant ({ids.length})
+            </button>
+            {open && (
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                    {shown.map(id => (
+                        <button
+                            key={id}
+                            type="button"
+                            onClick={() => setActiveSlideId(id)}
+                            title={slideLabel(id)}
+                            className="w-16 h-10 bg-slate-100 rounded overflow-hidden border border-slate-200 hover:border-brand-teal"
+                        >
+                            {urls[id] ? (
+                                <img src={assetSrc(urls[id])} alt="Thumbnail" className="w-full h-full object-cover" />
+                            ) : (
+                                <span className="text-[8px] text-slate-400">...</span>
+                            )}
+                        </button>
+                    ))}
+                    {ids.length > ALSO_RELEVANT_SHOWN && (
+                        <span className="self-center text-[10px] text-slate-400">+{ids.length - ALSO_RELEVANT_SHOWN} more</span>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+};
+
 // Let's extract SortableSlideThumbnail to a shared component first? 
 // Or just include it here for now.
 
@@ -484,6 +544,10 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, onRefres
                                 </div>
                             )}
                         </div>
+
+                        {!isUnassigned && !isPlaceholder && node.also_relevant_ids && node.also_relevant_ids.length > 0 && (
+                            <AlsoRelevant ids={node.also_relevant_ids} />
+                        )}
                     </div>
 
                     {/* Right: Synthesis (Instruction + Output) */}

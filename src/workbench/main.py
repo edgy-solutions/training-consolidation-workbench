@@ -1367,6 +1367,7 @@ def get_draft_structure(project_id: str, current_user: User = Depends(get_curren
            coalesce(n.section_type, 'technical') as section_type,
            n.target_layout as target_layout,
            coalesce(n.level, 0) as level,
+           coalesce(n.also_relevant_ids, []) as also_relevant_ids,
            parent.id as parent_id, 
            collect(distinct s.id) as source_refs,
            collect(distinct ss.id) as suggested_source_ids
@@ -1408,6 +1409,7 @@ def get_draft_structure(project_id: str, current_user: User = Depends(get_curren
             source_refs=row["source_refs"],
             is_suggestion=is_suggestion,
             suggested_source_ids=row["suggested_source_ids"],
+            also_relevant_ids=row.get("also_relevant_ids") or [],
             rationale=row["rationale"],
             order=row.get("order", 0),
             is_unassigned=row.get("is_unassigned") or False,

@@ -583,7 +583,8 @@ class GeneratorService:
                     level: $level,
                     is_unassigned: $is_unassigned,
                     is_placeholder: $is_placeholder,
-                    section_type: $section_type
+                    section_type: $section_type,
+                    also_relevant_ids: $also_relevant_ids
                 })
                 CREATE (parent)-[:HAS_CHILD]->(t)
                 """,
@@ -597,7 +598,8 @@ class GeneratorService:
                     "level": level,
                     "is_unassigned": section.get('is_unassigned', False),
                     "is_placeholder": section.get('is_placeholder', False),
-                    "section_type": section.get('type', 'technical')
+                    "section_type": section.get('type', 'technical'),
+                    "also_relevant_ids": [sl['slide_id'] for sl in section.get('also_relevant', [])]
                 }
             )
             

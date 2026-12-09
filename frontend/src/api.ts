@@ -59,6 +59,7 @@ export interface TargetDraftNode {
     status: string;
     target_layout?: string; // Layout archetype (hero, documentary, split, etc.)
     suggested_layout?: string;
+    also_relevant_ids?: string[]; // slides whose primary home is another section, strongest first
     content_markdown?: string; // Synthesized markdown content
 
     // Suggestion fields

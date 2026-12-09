@@ -35,6 +35,7 @@ class TargetDraftNode(BaseModel):
     role: Optional[str] = None # In /draft/list: "owner" or "reviewer" (reviewers read, never write)
     rationale: Optional[str] = None  # AI-generated rationale for this section
     suggested_source_ids: List[str] = []  # Slide IDs suggested by AI
+    also_relevant_ids: List[str] = []  # Slides whose primary home is another section, strongest first
     
     # Layout Control
     target_layout: str = "documentary"  # Default layout
