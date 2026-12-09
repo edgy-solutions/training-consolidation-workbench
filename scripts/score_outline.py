@@ -20,6 +20,11 @@ A placement change replays the baseline's outline, so both sides see the same on
 outline itself needs a fresh --record. Model runs need the LLM env pointed at wb's assigned
 endpoint. Each run writes <out>/scores.json and prints a summary. Reports list fixture deck folder
 names and slide numbers, never slide text.
+
+Each set also records its model calls next to the placement numbers: every attempt, its time, its
+retries and the client's time limit (src/dspy_modules/llm_calls.py). A replay or fallback run did not
+call the model, so its retries are unmeasured (None), never zero. A change that places more slides
+but pushes a call past the limit is not an improvement.
 """
 import argparse
 import contextlib
@@ -252,12 +257,18 @@ def run_scenario(name, decks, harmonizer_mode, recording, search_mode, log):
 
         def __call__(self, source_outlines):
             seen["input"] = copy.deepcopy(source_outlines)
+            seen["mode"] = harmonizer_mode
             if harmonizer_mode == "replay":
                 out = copy.deepcopy(recording[name])
             elif harmonizer_mode == "fallback":
                 out = real.__new__(real)._fallback_merge(source_outlines)
             else:
-                out = real(template_name=self.template_name)(source_outlines)
+                from src.dspy_modules import llm_calls
+                mark = llm_calls.mark()
+                try:
+                    out = real(template_name=self.template_name)(source_outlines)
+                finally:  # every attempt, the failed ones included
+                    seen["attempts"] = llm_calls.calls_since(mark)
             seen["output"] = copy.deepcopy(out)
             return out
 
@@ -408,9 +419,46 @@ def score(name, decks, readers, deck_of, result, calls, seen, seconds):
                                 "max": max(per_section), "mean": round(statistics.mean(per_section), 2)}
                                if per_section else {}),
         "source_sections": src_sections,
+        "model": model_calls(seen),
         "unplaced": detail,
         "_outline": seen.get("output"),
     }
+
+
+def model_calls(seen):
+    """Time and retries of the model calls behind this outline, next to the placement numbers.
+    `retries` is None when the model was not called (replay, fallback): unmeasured, not zero."""
+    out = {"mode": seen.get("mode"),
+           "input_chars": len(json.dumps(seen.get("input") or [], ensure_ascii=False))}
+    attempts = seen.get("attempts")
+    if attempts is None:
+        return {**out, "attempts": None, "retries": None, "seconds": None}
+    failed = [a for a in attempts if a["outcome"] != "ok"]
+    limit = max((a["timeout_s"] for a in attempts), default=None)
+    return {**out, "attempts": len(attempts),
+            "retries": sum(1 for a in attempts if a["attempt"] > 1),
+            "failed": [f"{a['outcome']} after {a['seconds']}s" for a in failed],
+            "seconds": round(sum(a["seconds"] for a in attempts), 1),
+            "longest_attempt_s": max((a["seconds"] for a in attempts), default=None),
+            "timeout_s": limit,
+            "over_limit": any(a["seconds"] >= limit for a in attempts) if limit else False,
+            "calls": attempts}
+
+
+def model_line(m):
+    if not m or m.get("attempts") is None:
+        return f"model: not called ({(m or {}).get('mode') or 'not recorded'}); input {(m or {}).get('input_chars', '?')} chars"
+    flag = " OVER THE TIME LIMIT" if m["over_limit"] else ""
+    failed = f" [failed: {'; '.join(m['failed'])}]" if m["failed"] else ""
+    return (f"model: {m['attempts']} attempts, {m['retries']} retries, {m['seconds']}s in all,"
+            f" longest {m['longest_attempt_s']}s of a {m['timeout_s']:g}s limit{flag}{failed};"
+            f" input {m['input_chars']} chars")
+
+
+def model_brief(m):
+    if not m or m.get("attempts") is None:
+        return "not run" if m else "not recorded"
+    return f"{m['seconds']}s/{m['retries']} retries" + (" OVER LIMIT" if m["over_limit"] else "")
 
 
 # --------------------------------------------------------------- report ---
@@ -424,6 +472,7 @@ def summary(res):
              f" {o['with_no_slides']} with no slides, {o['at_cap']} at the {SECTION_CAP}-slide cap",
              f"slides per section: {p}",
              f"source sections: {res['source_sections']}",
+             model_line(res.get("model")),
              "unplaced by cause:"]
     for k, v in res["unplaced_by_cause"].items():
         lines.append(f"  {v:4d}  {k}")
@@ -446,8 +495,9 @@ def compare(before, after):
     print(f"{head}: sections {o['sections']} -> {p['sections']}, below top level"
           f" {o['sections'] - o['by_level'].get('0', 0)} -> {p['sections'] - p['by_level'].get('0', 0)};"
           f" slides per section median {m.get('median')} -> {n.get('median')}, max {m.get('max')} -> {n.get('max')}")
-    print("placed by set: " + ", ".join(f"{k} {b[k]['slides']['placed']} -> {a[k]['slides']['placed']}"
-                                        f" of {a[k]['slides']['ingested']}" for k in keys))
+    print("placed by set (model time/retries): " + ", ".join(
+        f"{k} {b[k]['slides']['placed']} -> {a[k]['slides']['placed']} of {a[k]['slides']['ingested']}"
+        f" ({model_brief(b[k].get('model'))} -> {model_brief(a[k].get('model'))})" for k in keys))
 
 
 def main(argv=None):

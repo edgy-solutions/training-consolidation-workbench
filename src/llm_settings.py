@@ -10,6 +10,10 @@ class LlmSettings:
     api_key: str
     model: str
     num_ctx: int
+    # The client gives up on a call after timeout_s (litellm's own default was 600) and retries it
+    # up to `retries` times; every attempt is printed (src/dspy_modules/llm_calls.py).
+    timeout_s: float = 600
+    retries: int = 3
 
 
 def _first(env, *names, default=""):
@@ -23,6 +27,8 @@ def _first(env, *names, default=""):
 def llm_settings(env=None) -> LlmSettings:
     env = os.environ if env is None else env
     num_ctx = int(_first(env, "LLM_NUM_CTX", "OLLAMA_NUM_CTX", default="8192"))
+    limits = dict(timeout_s=float(_first(env, "LLM_TIMEOUT_S", default="600")),
+                  retries=int(_first(env, "LLM_RETRIES", default="3")))
     base = _first(env, "LLM_BASE_URL", "OPENAI_BASE_URL")
     if base:
         return LlmSettings(
@@ -31,6 +37,7 @@ def llm_settings(env=None) -> LlmSettings:
             _first(env, "LLM_API_KEY", "OPENAI_API_KEY", default="any"),
             _first(env, "LLM_MODEL", "OPENAI_MODEL", "OLLAMA_MODEL", default="gpt-oss:120b"),
             num_ctx,
+            **limits,
         )
     base = _first(env, "OLLAMA_BASE_URL", default="http://localhost:11434")
     base = base.removesuffix("/").removesuffix("/v1")
@@ -40,6 +47,7 @@ def llm_settings(env=None) -> LlmSettings:
         "",
         _first(env, "LLM_MODEL", "OLLAMA_MODEL", default="gpt-oss:120b"),
         num_ctx,
+        **limits,
     )
 
 
