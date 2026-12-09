@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+/* Tailwind 4 reads its theme from CSS; tailwind.config.js is not loaded (there is no @config),
+   so the brand colours are declared here. Without them every bg-brand-teal, border-brand-teal and
+   ring-brand-teal class produced no CSS: the deck template's Save button was white text on nothing.
+   tests/test_frontend_brand_colours.py checks that every brand-* colour used is declared. */
+@theme {
+  --color-brand-dark: #0f172a;
+  --color-brand-teal: #0d9488;
+  --color-brand-light: #f8fafc;
+}
+
 body {
   background-color: #f8fafc; /* Slate 50 */
   margin: 0;
