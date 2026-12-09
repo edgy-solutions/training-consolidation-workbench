@@ -17,7 +17,9 @@ baseline-2026-12-08: one model run of gpt-oss-128k:120b) is what every change is
     uv run python scripts/score_outline.py --compare $B/scores.json tmp/outline-score/after/scores.json
 
 A placement change replays the baseline's outline, so both sides see the same one; a change to the
-outline itself needs a fresh --record. Model runs need the LLM env pointed at wb's assigned
+outline itself needs a fresh --record. The realistic sets (pair, four: slices of the long decks, see
+SCENARIOS) came after that baseline and have their own recording; a replay runs only the sets its
+recording holds, and --compare leads with pair when both sides have it. Model runs need the LLM env pointed at wb's assigned
 endpoint. Each run writes <out>/scores.json and prints a summary. Reports list fixture deck folder
 names and slide numbers, never slide text.
 
@@ -44,9 +46,17 @@ sys.path.insert(0, str(REPO))
 
 FIXTURES = REPO / "tests" / "fixtures" / "training"
 
-# The fixed deck set. Folder names under tests/fixtures/training ("." is the root deck).
-# dup-same-bytes-b is left out: it is the same bytes as -a, so the same course id.
+# The fixed deck sets. Folder names under tests/fixtures/training ("." is the root deck); "name:N"
+# keeps the deck's first N slides (see sliced). dup-same-bytes-b is left out: it is the same bytes
+# as -a, so the same course id.
+# pair and four are the realistic sets, scored first: real use is two related decks of 30-60 slides
+# that overlap. No mid-size fixture decks overlap (two share at most 2 concepts), so they are the
+# first 40 slides of the long decks, which share about half their concepts (60-66 per pair).
+# four adds the third long deck and one unrelated deck, the next size up.
 SCENARIOS = {
+    "pair": ["long-160-slides:40", "long-with-hidden-slides:40"],
+    "four": ["long-160-slides:40", "long-with-hidden-slides:40", "long-with-blank-gaps:40",
+             "nested-four-levels"],
     "nested": ["nested-three-levels", "nested-four-levels", "nested-sibling-same-title",
                "nested-empty-section"],
     "long": ["long-160-slides"],
@@ -240,11 +250,52 @@ class TracingSearch:
 
 # ------------------------------------------------------------- pipeline ---
 
+def sliced(reader, n):
+    """The reader cut to its first n slides, in place: the sections that start by slide n (end page
+    clipped), and only the edges and concepts of what is kept. A section's COVERS and stored concept
+    summary keep only concepts its kept slides teach, so the model is never shown a concept from a
+    slide that is not in the deck."""
+    keep = {i for i, s in reader._slides.items() if s["number"] <= n}
+    taught = {i: {t["concept"] for t in reader._teaches.get(i, [])} for i in keep}
+    reader._slides = {i: s for i, s in reader._slides.items() if i in keep}
+    reader._teaches = {i: v for i, v in reader._teaches.items() if i in keep}
+    sections = {}
+    for sid, node in reader._sections.items():
+        slides = [x for x in reader._section_slides.get(sid, []) if x in keep]
+        start = node.get("start_page")
+        if (start is not None and start <= n) or (start is None and slides):
+            node = dict(node)
+            if node.get("end_page") is not None:
+                node["end_page"] = min(node["end_page"], n)
+            sections[sid] = (node, slides)
+    for sid, (node, slides) in sections.items():
+        pool = slides if sid in reader._section_slides else keep
+        allowed = set().union(*(taught[x] for x in pool)) if pool else set()
+        if node.get("concept_summary") is not None:
+            node["concept_summary"] = [c for c in node["concept_summary"] if c in allowed]
+        reader._covers[sid] = [c for c in reader._covers.get(sid, []) if c["concept"] in allowed]
+    reader._sections = {sid: node for sid, (node, _) in sections.items()}
+    reader._section_slides = {sid: s for sid, (_, s) in sections.items() if sid in reader._section_slides}
+    reader._covers = {sid: v for sid, v in reader._covers.items() if sid in sections}
+    reader._parent = {c: p for c, p in reader._parent.items() if c in sections}
+    used = {t["concept"] for v in reader._teaches.values() for t in v} |            {c["concept"] for v in reader._covers.values() for c in v}
+    reader._concepts = [c for c in reader._concepts if c in used]
+    return reader
+
+
+def load_deck(spec):
+    """A fixture deck by folder name, or its first N slides as "name:N"."""
+    from src.workbench.fixture_reader import FixtureReader
+    folder, _, n = spec.partition(":")
+    reader = FixtureReader(FIXTURES / folder)
+    return sliced(reader, int(n)) if n else reader
+
+
 def run_scenario(name, decks, harmonizer_mode, recording, search_mode, log):
     import src.services.generator_service as gs
-    from src.workbench.fixture_reader import FixtureReader, MultiFixtureReader
+    from src.workbench.fixture_reader import MultiFixtureReader
 
-    readers = [FixtureReader(FIXTURES / d) for d in decks]
+    readers = [load_deck(d) for d in decks]
     deck_of = {s: d for d, r in zip(decks, readers) for s in r._slides}
     multi = MultiFixtureReader(readers)
     search = TracingSearch(Bm25Search(readers) if search_mode == "bm25" else OverlapSearch(multi))
@@ -482,10 +533,10 @@ def summary(res):
 def compare(before, after):
     b = {r["scenario"]: r for r in json.loads(Path(before).read_text())["results"]}
     a = {r["scenario"]: r for r in json.loads(Path(after).read_text())["results"]}
-    """Three lines. The first two are the `all` set (the others are subsets of it, so never summed);
-    the third is placed slides per set."""
+    """Three lines. The first two are the lead set: `pair`, the realistic one, when both sides have it,
+    else `all` (sets overlap, so they are never summed); the third is placed slides per set."""
     keys = [k for k in SCENARIOS if k in a and k in b]
-    head = "all" if "all" in keys else keys[0]
+    head = next((k for k in ("pair", "all") if k in keys), keys[0])
     x, y = b[head]["slides"], a[head]["slides"]
     print(f"{head}: placed {x['placed']} -> {y['placed']} of {y['ingested']} slides;"
           f" unplaced {x['unplaced']} -> {y['unplaced']}"
@@ -520,7 +571,11 @@ def main(argv=None):
     out = Path(args.record or args.out)
     out.mkdir(parents=True, exist_ok=True)
     recording = json.loads((Path(args.replay) / "outlines.json").read_text()) if args.replay else None
-    names = args.scenario or list(SCENARIOS)
+    # A replay runs the sets its recording holds; a set it lacks needs a --record first.
+    names = args.scenario or [n for n in SCENARIOS if recording is None or n in recording]
+    missing = [n for n in names if recording is not None and n not in recording]
+    if missing:
+        ap.error(f"{args.replay} has no outline for {', '.join(missing)}; record it first (--record)")
     results = []
     with open(out / "pipeline.log", "w", encoding="utf-8") as log:
         for n in names:
