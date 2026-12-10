@@ -1,0 +1,610 @@
+{
+ "pair": [
+  {
+   "title": "Integrated Maintenance Systems Training",
+   "rationale": "Provides a unified foundation covering essential maintenance concepts across all business units, ensuring consistent knowledge, safe practice, and operational excellence for engineering personnel.",
+   "key_concepts": [
+    "Pitot\u2011Static System (Primary)",
+    "Pitot tube (Pitot measurement) (Primary)",
+    "Pitot Tube (Secondary)",
+    "Static Port (Secondary)",
+    "Relief Valve Setting (Primary)",
+    "Battery Maintenance (Primary)",
+    "Hydraulic accumulator (Primary)",
+    "Hydraulic Accumulator (Primary)",
+    "Bus Bar Protection (Primary)",
+    "ARINC 429 (Primary)",
+    "Lockout and Tagout (LOTO) (Primary)",
+    "Insulation Resistance Testing (Primary)",
+    "Fuel Quantity Probe (Primary)",
+    "Fuel Quantity Probes (Primary)",
+    "Torque wrench (Primary)",
+    "Three\u2011Phase Power (Primary)",
+    "Confined Space Entry (Primary)"
+   ],
+   "type": "introduction",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Safety and Compliance",
+   "rationale": "Ensures personnel understand and apply critical safety procedures to prevent accidents and protect equipment during all maintenance activities.",
+   "key_concepts": [
+    "Lockout and Tagout (LOTO) (Primary)",
+    "Confined Space Entry (Primary)",
+    "Insulation Resistance Testing (Primary)",
+    "Apply personal locks and tags (Secondary)",
+    "Identification of Energy Sources (Secondary)",
+    "Zero energy verification (Secondary)",
+    "Verify zero energy before work (Secondary)",
+    "Personal locks and tags (Secondary)",
+    "Energy source identification (Secondary)"
+   ],
+   "type": "mandatory_safety",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Pitot\u2011Static and Fuel\u2011Quantity Instrumentation",
+   "rationale": "Covers the principles, components, and calibration techniques for pitot\u2011static systems and fuel\u2011quantity probes used in aircraft and system monitoring.",
+   "key_concepts": [
+    "Pitot\u2011Static System (Primary)",
+    "Pitot tube (Pitot measurement) (Primary)",
+    "Pitot Tube (Secondary)",
+    "Static Port (Secondary)",
+    "Fuel Quantity Probe (Primary)",
+    "Fuel Quantity Probes (Primary)",
+    "Calibrated Gauge Verification (Secondary)",
+    "Calibrated Gauge (Secondary)",
+    "Megger Test (Secondary)",
+    "Capacitance (Secondary)",
+    "Capacitance (Fuel Level Dependent) (Secondary)",
+    "Density compensator (Secondary)",
+    "Temperature Recording (Secondary)",
+    "Intrinsically Safe Wiring (Secondary)",
+    "Weakest Component Rating (Secondary)",
+    "Cell Chemistry Compatibility (Secondary)",
+    "Electrolyte Level Check (Secondary)",
+    "Terminal Cleaning and Torquing (Secondary)",
+    "Ventilation During Charging (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Pitot\u2011Static System Overview",
+   "rationale": "Introduces the operation and maintenance of pitot\u2011static pressure measurement devices.",
+   "key_concepts": [
+    "Pitot\u2011Static System (Primary)",
+    "Pitot tube (Pitot measurement) (Primary)",
+    "Pitot Tube (Secondary)",
+    "Static Port (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 2
+  },
+  {
+   "title": "Fuel\u2011Quantity Probe Calibration",
+   "rationale": "Explains calibration, testing, and compensation methods for accurate fuel\u2011level measurement.",
+   "key_concepts": [
+    "Fuel Quantity Probe (Primary)",
+    "Fuel Quantity Probes (Primary)",
+    "Calibrated Gauge Verification (Secondary)",
+    "Megger Test (Secondary)",
+    "Capacitance (Fuel Level Dependent) (Secondary)",
+    "Density compensator (Secondary)",
+    "Temperature Recording (Secondary)",
+    "Intrinsically Safe Wiring (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 2
+  },
+  {
+   "title": "Hydraulic and Accumulator Systems",
+   "rationale": "Provides knowledge of hydraulic accumulator operation, relief\u2011valve settings, and associated safety mechanisms.",
+   "key_concepts": [
+    "Hydraulic accumulator (Primary)",
+    "Hydraulic Accumulator (Primary)",
+    "Relief Valve Setting (Primary)",
+    "Bus Bar Protection (Primary)",
+    "Energy storage principle (pressurised gas against fluid) (Secondary)",
+    "Accumulator types \u2013 bladder, piston, diaphragm (Secondary)",
+    "Differential protection scheme (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Electrical Power and Bus Systems",
+   "rationale": "Describes three\u2011phase power distribution, bus\u2011bar protection, and ARINC\u2011429 data\u2011bus architecture used in modern aircraft systems.",
+   "key_concepts": [
+    "Three\u2011Phase Power (Primary)",
+    "Bus Bar Protection (Primary)",
+    "ARINC 429 (Primary)",
+    "32\u2011bit word format (Secondary)",
+    "Unidirectional serial bus (one transmitter) (Secondary)",
+    "Current Transformer (CT) location (Secondary)",
+    "Phase Angle Separation (Secondary)",
+    "Balanced Loads (Secondary)",
+    "Line\u2011to\u2011Phase Voltage Relationship (Secondary)",
+    "Voltage Relationship (Line = \u221a3 \u00d7 Phase) (Secondary)",
+    "Phase Angle (120\u00b0 separation) (Secondary)",
+    "High\u2011speed mode (100\u202fkbit/s) (Secondary)",
+    "Low\u2011speed mode (12.5\u202fkbit/s) (Secondary)",
+    "Parity (Secondary)",
+    "Receiver count (up to 20) (Secondary)",
+    "SDI (Source/Destination Identifier) (Secondary)",
+    "SSM (Sign/Status Matrix) (Secondary)",
+    "Label (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Battery Maintenance and Power Sources",
+   "rationale": "Covers proper handling, inspection, and safety considerations for aircraft battery systems and related components.",
+   "key_concepts": [
+    "Battery Maintenance (Primary)",
+    "Cell Chemistry Compatibility (Secondary)",
+    "Electrolyte Level Check (Secondary)",
+    "Ventilation During Charging (Secondary)",
+    "Weakest Component Rating (Secondary)",
+    "Calibrated Gauge Verification (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Tools and Testing Practices",
+   "rationale": "Focuses on the correct use of maintenance tools and testing procedures to ensure reliable system performance.",
+   "key_concepts": [
+    "Torque wrench (Primary)",
+    "Insulation Resistance Testing (Primary)",
+    "Lockout and Tagout (LOTO) (Primary)",
+    "Apply personal locks and tags (Secondary)",
+    "Identification of Energy Sources (Secondary)",
+    "Zero energy verification (Secondary)",
+    "Megger Test (Secondary)",
+    "Capacitance (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Knowledge Assessment",
+   "rationale": "Evaluates learner mastery of all core concepts presented in the unified course to ensure readiness for real\u2011world maintenance tasks.",
+   "key_concepts": [
+    "Pitot\u2011Static System (Primary)",
+    "Pitot tube (Pitot measurement) (Primary)",
+    "Pitot Tube (Secondary)",
+    "Static Port (Secondary)",
+    "Relief Valve Setting (Primary)",
+    "Battery Maintenance (Primary)",
+    "Hydraulic accumulator (Primary)",
+    "Hydraulic Accumulator (Primary)",
+    "Bus Bar Protection (Primary)",
+    "ARINC 429 (Primary)",
+    "Lockout and Tagout (LOTO) (Primary)",
+    "Insulation Resistance Testing (Primary)",
+    "Fuel Quantity Probe (Primary)",
+    "Fuel Quantity Probes (Primary)",
+    "Torque wrench (Primary)",
+    "Three\u2011Phase Power (Primary)",
+    "Confined Space Entry (Primary)",
+    "Calibrated Gauge Verification (Secondary)",
+    "Capacitance (Secondary)",
+    "Density compensator (Secondary)",
+    "Energy storage principle (pressurised gas against fluid) (Secondary)",
+    "Accumulator types \u2013 bladder, piston, diaphragm (Secondary)",
+    "Differential protection scheme (Secondary)",
+    "32\u2011bit word format (Secondary)",
+    "Unidirectional serial bus (one transmitter) (Secondary)",
+    "Current Transformer (CT) location (Secondary)",
+    "Phase Angle Separation (Secondary)",
+    "Balanced Loads (Secondary)",
+    "High\u2011speed mode (100\u202fkbit/s) (Secondary)",
+    "Low\u2011speed mode (12.5\u202fkbit/s) (Secondary)",
+    "Apply personal locks and tags (Secondary)",
+    "Identification of Energy Sources (Secondary)",
+    "Zero energy verification (Secondary)"
+   ],
+   "type": "mandatory_assessment",
+   "level": 0,
+   "parent_idx": null
+  }
+ ],
+ "four": [
+  {
+   "title": "Integrated Aircraft Hydraulic and Electrical Systems Maintenance Course",
+   "rationale": "Provides a unified curriculum that combines aerospace hydraulic system fundamentals with electrical and avionics maintenance practices, aligning the training needs of the Aerospace Services and Maintenance Training business units.",
+   "key_concepts": [
+    "Aircraft Hydraulic Systems (Primary)",
+    "Hydraulic Systems (Primary)",
+    "Power Generation (Primary)",
+    "Electric Pumps (Primary)",
+    "Engine-Driven Pumps (Primary)",
+    "Variable displacement piston pump (Primary)",
+    "Electric Motor Pumps (Primary)",
+    "Maintenance (Primary)",
+    "Servicing (Secondary)",
+    "Fluid Handling (Secondary)",
+    "Reservoirs (Primary)",
+    "Reservoir pressurisation (Primary)",
+    "Selector Valve (Primary)",
+    "Selector Valves (Secondary)",
+    "Skydrol Precautions (Primary)",
+    "Pitot\u2011Static System (Primary)",
+    "Relief Valve Setting (Primary)",
+    "Battery Maintenance (Primary)",
+    "Hydraulic Accumulator (Primary)",
+    "Hydraulic accumulator (Primary)",
+    "Bus Bar Protection (Primary)",
+    "ARINC 429 (Primary)",
+    "Lockout and Tagout (LOTO) (Primary)",
+    "Insulation Resistance Testing (Primary)",
+    "Fuel Quantity Probe (Primary)",
+    "Fuel Quantity Probes (Primary)",
+    "Torque wrench (Primary)",
+    "Three\u2011Phase Power (Primary)",
+    "Confined Space Entry (Primary)"
+   ],
+   "type": "introduction",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Safety and Compliance",
+   "rationale": "Ensures all trainees understand and can apply critical safety procedures and regulatory compliance for hydraulic and electrical aircraft systems.",
+   "key_concepts": [
+    "Lockout and Tagout (LOTO) (Primary)",
+    "Insulation Resistance Testing (Primary)",
+    "Confined Space Entry (Primary)",
+    "Eye protection (Secondary)",
+    "Nitrile gloves (Secondary)",
+    "Personal locks and tags (Secondary)",
+    "Zero energy verification (Secondary)",
+    "Pre\u2011charge check (Secondary)",
+    "Atmospheric Testing (Secondary)",
+    "Attendant (Secondary)",
+    "Rescue Plan (Secondary)",
+    "Balanced Loads (Secondary)",
+    "Line\u2011to\u2011Phase Voltage Relationship (Secondary)",
+    "Phase Angle (120\u00b0 separation) (Secondary)"
+   ],
+   "type": "mandatory_safety",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Hydraulic Systems Fundamentals",
+   "rationale": "Introduces the architecture, components and operation of aircraft hydraulic systems, covering power generation, pump types, reservoirs and distribution networks.",
+   "key_concepts": [
+    "Aircraft Hydraulic Systems (Primary)",
+    "Hydraulic Systems (Primary)",
+    "Power Generation (Primary)",
+    "Electric Pumps (Primary)",
+    "Engine-Driven Pumps (Primary)",
+    "Variable displacement piston pump (Primary)",
+    "Electric Motor Pumps (Primary)",
+    "Pumps (Secondary)",
+    "Distribution (Secondary)",
+    "Selector Valves (Secondary)",
+    "Reservoirs (Primary)",
+    "Reservoir pressurisation (Primary)",
+    "Fluid Handling (Secondary)",
+    "Skydrol Precautions (Primary)",
+    "Bleed\u2011air pressurisation (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Power Generation",
+   "rationale": "Covers the sources of hydraulic power on the aircraft, including engine\u2011driven and electric pump arrangements.",
+   "key_concepts": [
+    "Power Generation (Primary)",
+    "Engine-Driven Pumps (Primary)",
+    "Electric Pumps (Primary)",
+    "Electric Motor Pumps (Primary)",
+    "Variable displacement piston pump (Primary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 2
+  },
+  {
+   "title": "Pumps \u2013 Engine\u2011Driven and Electric",
+   "rationale": "Details the operation, selection and maintenance of the two principal pump families.",
+   "key_concepts": [
+    "Engine-Driven Pumps (Primary)",
+    "Electric Pumps (Primary)",
+    "Electric Motor Pumps (Primary)",
+    "Variable displacement piston pump (Primary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 2
+  },
+  {
+   "title": "Reservoirs and Fluid Handling",
+   "rationale": "Explains reservoir function, pressurisation techniques and fluid\u2011handling best practices.",
+   "key_concepts": [
+    "Reservoirs (Primary)",
+    "Reservoir pressurisation (Primary)",
+    "Fluid Handling (Secondary)",
+    "Skydrol Precautions (Primary)",
+    "Bleed\u2011air pressurisation (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 2
+  },
+  {
+   "title": "Distribution and Selector Valves",
+   "rationale": "Describes the hydraulic distribution network and the role of selector valves in system routing.",
+   "key_concepts": [
+    "Distribution (Secondary)",
+    "Selector Valves (Secondary)",
+    "Selector Valve (Primary)",
+    "Valves (Primary)",
+    "Rotary\u2011type Selector Valve (Secondary)",
+    "Spool\u2011type Selector Valve (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 2
+  },
+  {
+   "title": "Hydraulic Maintenance Practices",
+   "rationale": "Provides practical guidance on servicing, troubleshooting and maintaining hydraulic systems safely and effectively.",
+   "key_concepts": [
+    "Maintenance (Primary)",
+    "Servicing (Secondary)",
+    "Fluid Handling (Secondary)",
+    "Reservoir pressurisation (Primary)",
+    "Pump cavitation (Secondary)",
+    "Altitude effects on pumps (Mention)",
+    "Skydrol Precautions (Primary)",
+    "Eye protection (Secondary)",
+    "Nitrile gloves (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Servicing and Fluid Handling",
+   "rationale": "Focuses on correct fluid handling, contamination control and routine servicing steps.",
+   "key_concepts": [
+    "Servicing (Secondary)",
+    "Fluid Handling (Secondary)",
+    "Skydrol Precautions (Primary)",
+    "Eye protection (Secondary)",
+    "Nitrile gloves (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 7
+  },
+  {
+   "title": "Reservoir Pressurisation and Cavitation",
+   "rationale": "Explains how to manage reservoir pressure and avoid pump cavitation, especially at altitude.",
+   "key_concepts": [
+    "Reservoir pressurisation (Primary)",
+    "Pump cavitation (Secondary)",
+    "Altitude effects on pumps (Mention)",
+    "Bleed\u2011air pressurisation (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 7
+  },
+  {
+   "title": "Electrical and Avionics Systems",
+   "rationale": "Introduces aircraft electrical fundamentals, data\u2011bus architecture and associated support systems.",
+   "key_concepts": [
+    "ARINC 429 (Primary)",
+    "Bus Bar Protection (Primary)",
+    "Three\u2011Phase Power (Primary)",
+    "Battery Maintenance (Primary)",
+    "Relief Valve Setting (Primary)",
+    "Fuel Quantity Probe (Primary)",
+    "Fuel Quantity Probes (Primary)",
+    "Pitot\u2011Static System (Primary)",
+    "Pitot tube (Pitot measurement) (Primary)",
+    "Lockout and Tagout (LOTO) (Primary)",
+    "Insulation Resistance Testing (Primary)",
+    "Confined Space Entry (Primary)",
+    "Torque wrench (Primary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "ARINC\u202f429 Basics",
+   "rationale": "Covers the 32\u2011bit word format, transmission speeds and unidirectional serial bus topology used for aircraft data communication.",
+   "key_concepts": [
+    "ARINC 429 (Primary)",
+    "32\u2011bit word format (Secondary)",
+    "Low speed 12.5\u202fkbit/s (Secondary)",
+    "High speed 100\u202fkbit/s (Secondary)",
+    "Unidirectional serial bus (Secondary)",
+    "Receiver capacity per transmitter (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 10
+  },
+  {
+   "title": "Bus Bar Protection",
+   "rationale": "Describes protection principles, differential schemes and verification of zero energy before work.",
+   "key_concepts": [
+    "Bus Bar Protection (Primary)",
+    "Differential protection scheme (Secondary)",
+    "Identification of Energy Sources (Secondary)",
+    "Zero energy verification (Secondary)",
+    "CT (Current Transformer) locations (Secondary)",
+    "Pre\u2011charge check (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 10
+  },
+  {
+   "title": "Three\u2011Phase Power",
+   "rationale": "Explains the generation, distribution and safety considerations of three\u2011phase electrical power on aircraft.",
+   "key_concepts": [
+    "Three\u2011Phase Power (Primary)",
+    "Balanced Loads (Secondary)",
+    "Line\u2011to\u2011Phase Voltage Relationship (Secondary)",
+    "Phase Angle (120\u00b0 separation) (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 10
+  },
+  {
+   "title": "Fuel Quantity Probes and Pitot\u2011Static System",
+   "rationale": "Reviews the operation, calibration and safety aspects of fuel quantity measurement and pitot\u2011static instrumentation.",
+   "key_concepts": [
+    "Fuel Quantity Probe (Primary)",
+    "Fuel Quantity Probes (Primary)",
+    "Pitot\u2011Static System (Primary)",
+    "Pitot tube (Pitot measurement) (Primary)",
+    "Static port (Secondary)",
+    "Capacitance variation with fuel level (Secondary)",
+    "Density compensator (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 10
+  },
+  {
+   "title": "Battery Maintenance and Relief Valve Setting",
+   "rationale": "Covers routine battery care, inspection and the role of relief\u2011valve settings in system safety.",
+   "key_concepts": [
+    "Battery Maintenance (Primary)",
+    "Relief Valve Setting (Primary)",
+    "Electrolyte Level Check (Secondary)",
+    "Ventilation During Charging (Secondary)",
+    "Terminal cleaning and torque (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 10
+  },
+  {
+   "title": "Integrated Safety Procedures",
+   "rationale": "Applies safety and compliance concepts to combined hydraulic and electrical maintenance tasks, reinforcing LOTO, insulation testing and confined\u2011space protocols.",
+   "key_concepts": [
+    "Lockout and Tagout (LOTO) (Primary)",
+    "Insulation Resistance Testing (Primary)",
+    "Confined Space Entry (Primary)",
+    "Personal locks and tags (Secondary)",
+    "Zero energy verification (Secondary)",
+    "Atmospheric Testing (Secondary)",
+    "Attendant (Secondary)",
+    "Rescue Plan (Secondary)",
+    "Eye protection (Secondary)",
+    "Nitrile gloves (Secondary)",
+    "Balanced Loads (Secondary)",
+    "Line\u2011to\u2011Phase Voltage Relationship (Secondary)"
+   ],
+   "type": "technical",
+   "level": 0,
+   "parent_idx": null
+  },
+  {
+   "title": "Lockout/Tagout and Energy Isolation",
+   "rationale": "Guides the application of LOTO, identification of all energy sources and verification of zero\u2011energy condition before work.",
+   "key_concepts": [
+    "Lockout and Tagout (LOTO) (Primary)",
+    "Personal locks and tags (Secondary)",
+    "Identification of Energy Sources (Secondary)",
+    "Zero energy verification (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 16
+  },
+  {
+   "title": "Insulation Resistance and Electrical Safety",
+   "rationale": "Details procedures for insulation resistance testing and related protective measures.",
+   "key_concepts": [
+    "Insulation Resistance Testing (Primary)",
+    "CT (Current Transformer) locations (Secondary)",
+    "Differential protection scheme (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 16
+  },
+  {
+   "title": "Confined Space Entry",
+   "rationale": "Outlines the steps for safe entry, monitoring and rescue in confined spaces encountered during maintenance.",
+   "key_concepts": [
+    "Confined Space Entry (Primary)",
+    "Attendant (Secondary)",
+    "Rescue Plan (Secondary)",
+    "Atmospheric Testing (Secondary)",
+    "Eye protection (Secondary)",
+    "Nitrile gloves (Secondary)"
+   ],
+   "type": "technical",
+   "level": 1,
+   "parent_idx": 16
+  },
+  {
+   "title": "Knowledge Assessment",
+   "rationale": "Evaluates learner understanding of hydraulic, electrical, and safety concepts presented in the integrated course.",
+   "key_concepts": [
+    "Aircraft Hydraulic Systems (Primary)",
+    "Hydraulic Systems (Primary)",
+    "Power Generation (Primary)",
+    "Electric Pumps (Primary)",
+    "Engine-Driven Pumps (Primary)",
+    "Variable displacement piston pump (Primary)",
+    "Reservoirs (Primary)",
+    "Reservoir pressurisation (Primary)",
+    "Selector Valve (Primary)",
+    "Skydrol Precautions (Primary)",
+    "Maintenance (Primary)",
+    "Servicing (Secondary)",
+    "Fluid Handling (Secondary)",
+    "Pump cavitation (Secondary)",
+    "Altitude effects on pumps (Mention)",
+    "ARINC 429 (Primary)",
+    "Bus Bar Protection (Primary)",
+    "Three\u2011Phase Power (Primary)",
+    "Battery Maintenance (Primary)",
+    "Relief Valve Setting (Primary)",
+    "Fuel Quantity Probe (Primary)",
+    "Fuel Quantity Probes (Primary)",
+    "Pitot\u2011Static System (Primary)",
+    "Pitot tube (Pitot measurement) (Primary)",
+    "Lockout and Tagout (LOTO) (Primary)",
+    "Insulation Resistance Testing (Primary)",
+    "Confined Space Entry (Primary)",
+    "Eye protection (Secondary)",
+    "Nitrile gloves (Secondary)",
+    "Personal locks and tags (Secondary)",
+    "Zero energy verification (Secondary)",
+    "Atmospheric Testing (Secondary)",
+    "Attendant (Secondary)",
+    "Rescue Plan (Secondary)"
+   ],
+   "type": "mandatory_assessment",
+   "level": 0,
+   "parent_idx": null
+  }
+ ]
+}
