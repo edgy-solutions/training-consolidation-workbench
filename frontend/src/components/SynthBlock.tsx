@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useDroppable } from '@dnd-kit/core';
-import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { SortableContext, arrayMove, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { Sparkles, GripVertical, X, MessageSquare, ChevronRight, ChevronDown, LayoutTemplate } from 'lucide-react';
 import clsx from 'clsx';
 import { toast } from 'sonner';
@@ -17,6 +17,66 @@ import type { LayoutArchetype } from './LayoutContext';
 
 // Reuse the SortableThumbnail from previous implementation (will need to export/move it or redefine)
 // For now, I'll redefine a simpler version or import if I extract it. 
+// Slides placed in another section, where their evidence is stronger. Read-only: not draggable, not removable.
+const ALSO_RELEVANT_SHOWN = 12;
+
+const AlsoRelevant: React.FC<{ ids: string[] }> = ({ ids }) => {
+    const [open, setOpen] = useState(false);
+    const [urls, setUrls] = useState<Record<string, string>>({});
+    const setActiveSlideId = useAppStore(state => state.setActiveSlideId);
+    const shown = ids.slice(0, ALSO_RELEVANT_SHOWN);
+
+    useEffect(() => {
+        if (!open) return;
+        let cancelled = false;
+        (async () => {
+            for (const id of ids.slice(0, ALSO_RELEVANT_SHOWN)) {
+                try {
+                    const details = await api.getSlideDetails(id);
+                    if (!cancelled) setUrls(prev => ({ ...prev, [id]: details.s3_url }));
+                } catch (e) { console.error(e); }
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [open, ids]);
+
+    return (
+        <div className="mt-2">
+            <button
+                type="button"
+                onClick={() => setOpen(o => !o)}
+                title="Placed in another section, where its evidence is stronger"
+                className="flex items-center gap-1 text-[10px] font-medium text-slate-500 hover:text-brand-teal"
+            >
+                {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                Also relevant ({ids.length})
+            </button>
+            {open && (
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                    {shown.map(id => (
+                        <button
+                            key={id}
+                            type="button"
+                            onClick={() => setActiveSlideId(id)}
+                            title={slideLabel(id)}
+                            className="w-16 h-10 bg-slate-100 rounded overflow-hidden border border-slate-200 hover:border-brand-teal"
+                        >
+                            {urls[id] ? (
+                                <img src={assetSrc(urls[id])} alt="Thumbnail" className="w-full h-full object-cover" />
+                            ) : (
+                                <span className="text-[8px] text-slate-400">...</span>
+                            )}
+                        </button>
+                    ))}
+                    {ids.length > ALSO_RELEVANT_SHOWN && (
+                        <span className="self-center text-[10px] text-slate-400">+{ids.length - ALSO_RELEVANT_SHOWN} more</span>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+};
+
 // Let's extract SortableSlideThumbnail to a shared component first? 
 // Or just include it here for now.
 
@@ -142,6 +202,25 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, onRefres
         };
         if (items.length > 0) load();
     }, [items]);
+
+    // A drag within this section reorders it. The order is saved, and synthesis is sent the
+    // first slides of it (the cap), so the person decides what synthesis sees.
+    useEffect(() => {
+        const onReorder = (ev: Event) => {
+            const { activeId, overId } = (ev as CustomEvent<{ activeId: string; overId: string }>).detail;
+            const from = items.indexOf(activeId);
+            const to = items.indexOf(overId);
+            if (from < 0 || to < 0 || from === to) return;
+            const newItems = arrayMove(items, from, to);
+            setItems(newItems); // Optimistic update
+            api.mapSlideToNode(node.id, newItems).then(onRefresh, (e) => {
+                console.error("Failed to reorder slides", e);
+                onRefresh(); // Revert
+            });
+        };
+        window.addEventListener('slide-reorder', onReorder);
+        return () => window.removeEventListener('slide-reorder', onReorder);
+    }, [items, node.id, onRefresh]);
 
     const handleRemove = async (slideId: string) => {
         // Allow removing from suggestions (will convert to draft on backend)
@@ -317,6 +396,14 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, onRefres
                     <span className="text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full whitespace-nowrap">
                         {items.length} Sources
                     </span>
+                    {node.split_candidate && (
+                        <span
+                            className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full border border-amber-200 whitespace-nowrap"
+                            title="More slides than one synthesis call is sent; consider splitting this section in two"
+                        >
+                            Split candidate
+                        </span>
+                    )}
                 </div>
             </div>
 
@@ -484,6 +571,10 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, onRefres
                                 </div>
                             )}
                         </div>
+
+                        {!isUnassigned && !isPlaceholder && node.also_relevant_ids && node.also_relevant_ids.length > 0 && (
+                            <AlsoRelevant ids={node.also_relevant_ids} />
+                        )}
                     </div>
 
                     {/* Right: Synthesis (Instruction + Output) */}
@@ -572,6 +663,14 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, onRefres
                                         <div className="flex items-center justify-between mb-2">
                                             <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                                                 Editable Content
+                                                {!!node.slides_left_out && (
+                                                    <span
+                                                        className="ml-2 normal-case tracking-normal font-medium text-amber-700"
+                                                        title="Synthesis is sent the first slides in this section's order, up to its limit; the rest stay in the section. Drag to reorder and choose which are sent."
+                                                    >
+                                                        from {node.slides_synthesized} slides, {node.slides_left_out} left out
+                                                    </span>
+                                                )}
                                             </div>
                                             <button
                                                 onClick={() => {

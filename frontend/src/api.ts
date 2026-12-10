@@ -59,6 +59,10 @@ export interface TargetDraftNode {
     status: string;
     target_layout?: string; // Layout archetype (hero, documentary, split, etc.)
     suggested_layout?: string;
+    also_relevant_ids?: string[]; // slides whose primary home is another section, strongest first
+    slides_synthesized?: number | null; // slides the last synthesis was sent
+    slides_left_out?: number; // slides the last synthesis left out, weakest first
+    split_candidate?: boolean; // more slides than one synthesis call is sent
     content_markdown?: string; // Synthesized markdown content
 
     // Suggestion fields

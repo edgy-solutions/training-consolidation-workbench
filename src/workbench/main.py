@@ -1223,6 +1223,13 @@ def map_slides_to_node(node_id: str, slide_ids: List[str], current_user: User = 
     neo4j_client.execute_query(query, {"node_id": node_id, "slide_ids": slide_ids, "layout": new_layout, "deck_ids": deck_ids})
     return {"status": "success", "mapped_slides": len(slide_ids), "auto_layout": new_layout}
 
+def split_candidate(row) -> bool:
+    """A section with more slides than one synthesis call is sent: a candidate to split in two."""
+    if row.get("is_unassigned") or row.get("is_placeholder"):
+        return False
+    return len(row.get("source_refs") or row.get("suggested_source_ids") or []) > synthesis_slide_cap()
+
+
 @app.put("/draft/node/content", dependencies=[Depends(require_store_writes)])
 def update_node_content(node_id: str, request: dict = Body(...), current_user: User = Depends(get_current_user)):
     """
@@ -1367,6 +1374,11 @@ def get_draft_structure(project_id: str, current_user: User = Depends(get_curren
            coalesce(n.section_type, 'technical') as section_type,
            n.target_layout as target_layout,
            coalesce(n.level, 0) as level,
+           coalesce(n.also_relevant_ids, []) as also_relevant_ids,
+           n.source_slide_ids as source_order,
+           n.suggested_order as suggested_order,
+           n.slides_synthesized as slides_synthesized,
+           coalesce(n.slides_left_out, 0) as slides_left_out,
            parent.id as parent_id, 
            collect(distinct s.id) as source_refs,
            collect(distinct ss.id) as suggested_source_ids
@@ -1405,9 +1417,14 @@ def get_draft_structure(project_id: str, current_user: User = Depends(get_curren
             parent_id=row["parent_id"],
             status=row["status"] or "empty",
             content_markdown=row["content"],
-            source_refs=row["source_refs"],
+            # in the order synthesis is sent them: the user's (or accepted evidence) order, strongest first
+            source_refs=ordered_sources(row["source_refs"], row.get("source_order")),
             is_suggestion=is_suggestion,
-            suggested_source_ids=row["suggested_source_ids"],
+            suggested_source_ids=ordered_sources(row["suggested_source_ids"], row.get("suggested_order")),
+            also_relevant_ids=row.get("also_relevant_ids") or [],
+            slides_synthesized=row.get("slides_synthesized"),
+            slides_left_out=row.get("slides_left_out") or 0,
+            split_candidate=split_candidate(row),
             rationale=row["rationale"],
             order=row.get("order", 0),
             is_unassigned=row.get("is_unassigned") or False,
@@ -1421,7 +1438,7 @@ def get_draft_structure(project_id: str, current_user: User = Depends(get_curren
 # --- C. The Synthesis Module ---
 
 from fastapi import BackgroundTasks
-from src.services.synthesis_service import SynthesisService
+from src.services.synthesis_service import SynthesisService, ordered_sources, synthesis_slide_cap
 
 @app.post("/synthesis/trigger", dependencies=[Depends(require_store_writes)])
 def trigger_synthesis(request: SynthesisRequest, background_tasks: BackgroundTasks, current_user: User = Depends(get_current_user)):
@@ -1612,7 +1629,10 @@ def accept_suggested_node(node_id: str, current_user: User = Depends(get_current
     DELETE r
     WITH t, collect(DISTINCT s) as slides, collect(DISTINCT c.id) as deck_ids
     FOREACH (slide IN slides | CREATE (t)-[:DERIVED_FROM]->(slide))
-    SET t.source_slide_ids = [x IN slides | x.id]
+    // keep the stored order (strongest evidence first); synthesis sends the top of it
+    WITH t, slides, deck_ids, [x IN slides | x.id] AS ids
+    SET t.source_slide_ids = [x IN coalesce(t.suggested_order, []) WHERE x IN ids]
+                           + [x IN ids WHERE NOT x IN coalesce(t.suggested_order, [])]
 
     // The course records the decks its sources come from
     WITH t, slides, deck_ids

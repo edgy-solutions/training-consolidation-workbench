@@ -246,5 +246,5 @@ def test_accept_sets_the_source_slides_and_decks(harness):
     client, calls = harness
     client.post("/draft/node/accept", params={"node_id": "n1"})
     (q, p), = _writes(calls)
-    assert "t.source_slide_ids = [x IN slides | x.id]" in q
+    assert "SET t.source_slide_ids = [x IN coalesce(t.suggested_order, []) WHERE x IN ids]" in q
     assert "(c:Course)-[:HAS_SLIDE]->(s)" in q and "p.source_deck_ids" in q

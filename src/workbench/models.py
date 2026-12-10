@@ -35,6 +35,10 @@ class TargetDraftNode(BaseModel):
     role: Optional[str] = None # In /draft/list: "owner" or "reviewer" (reviewers read, never write)
     rationale: Optional[str] = None  # AI-generated rationale for this section
     suggested_source_ids: List[str] = []  # Slide IDs suggested by AI
+    also_relevant_ids: List[str] = []  # Slides whose primary home is another section, strongest first
+    slides_synthesized: Optional[int] = None  # slides the last synthesis was sent
+    slides_left_out: int = 0  # slides the last synthesis was not sent (last in the section's order); they stay in the section
+    split_candidate: bool = False  # more slides than one synthesis call is sent (WB_SYNTHESIS_SLIDE_CAP)
     
     # Layout Control
     target_layout: str = "documentary"  # Default layout
