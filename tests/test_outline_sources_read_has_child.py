@@ -1,6 +1,6 @@
 """Generate Outline on the live graph: sections reach slides over HAS_CHILD, and slides are matched
 through the source reader's search (the legacy SlideText class does not exist live)."""
-from src.services.generator_service import GeneratorService, clean_concepts
+from src.services.generator_service import GeneratorService, HITS_PER_CONCEPT, clean_concepts
 
 
 class Graph:
@@ -38,9 +38,10 @@ def test_section_slides_come_from_the_reader_search():
     svc = GeneratorService.__new__(GeneratorService)
     svc.reader = Reader({"Seal face": ["s1", "s2"], "O-ring": ["s2", "s3"]})
     got = svc._find_matching_slides_iterative(["Seal face", "O-ring"], allowed_course_ids=["sha256:c1"])
-    assert [s["slide_id"] for s in got] == ["s1", "s2", "s3"]
+    assert [s["slide_id"] for s in got] == ["s2", "s1", "s3"]  # strongest evidence first: s2 matched both
     assert got[2]["match_reason"] == "O-ring"
-    assert svc.reader.calls == [("Seal face", ["sha256:c1"], 5), ("O-ring", ["sha256:c1"], 5)]
+    n = HITS_PER_CONCEPT
+    assert svc.reader.calls == [("Seal face", ["sha256:c1"], n), ("O-ring", ["sha256:c1"], n)]
 
 
 def test_a_failing_search_leaves_the_section_without_slides():

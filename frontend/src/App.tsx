@@ -47,7 +47,7 @@ function App() {
 
     // Handle Sortable reordering within canvas
     if (active.data.current?.sortable) {
-      // Dispatch custom event for visual reordering (until backend supports it)
+      // The section holding both slides reorders itself and saves the order (SynthBlock)
       const event = new CustomEvent('slide-reorder', { detail: { activeId: active.id, overId: over.id } });
       window.dispatchEvent(event);
       setActiveDragSlide(null);

@@ -175,7 +175,7 @@ def test_notes_rows_reach_the_synthesizer():
     assert neo4j.notes_params == {"slide_ids": ["s1"]}
     assert svc.synthesizer.calls[0]["section_notes"] == [
         {"id": "a", "title": "T-a", "summary": "Hi", "objectives": ["o"]}]
-    assert neo4j.results == [{"id": "n1", "content": "out"}]
+    assert neo4j.results == [{"id": "n1", "content": "out", "sent": 1, "left_out": 0}]
 
 
 def test_no_notes_rows_give_an_empty_list():

@@ -13,6 +13,50 @@ from src.publishing.image_ids import qualify, qualify_placeholders
 from src.workbench.alignment import Neo4jAlignmentStore
 
 
+# The most slides one synthesis call is sent, and the most slide text; the rest are left out, weakest
+# first, and the section says how many. Set from timed calls on the model (scripts/score_outline.py
+# --time-synthesis, 9 Dec): 12, 36 and 77 slides each took under 70s, so time does not bound it; the
+# output stayed near 2k chars whatever went in (2.4k at 12 slides, 1.7k at 77), so past a dozen or so
+# slides each one gets less than a sentence. 16 covers the largest primary section of the test sets.
+# WB_SYNTHESIS_SLIDE_CAP overrides the slide cap per deployment; SYNTHESIS_SLIDE_CAP is its default.
+SYNTHESIS_SLIDE_CAP = 16
+SYNTHESIS_CHAR_CAP = 4000
+
+
+def synthesis_slide_cap() -> int:
+    """The slide cap in force: WB_SYNTHESIS_SLIDE_CAP when it is a whole number of at least 1, else 16."""
+    raw = (os.getenv("WB_SYNTHESIS_SLIDE_CAP") or "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return SYNTHESIS_SLIDE_CAP
+    return value if value >= 1 else SYNTHESIS_SLIDE_CAP
+
+
+def ordered_sources(slide_ids, stored_order) -> List[str]:
+    """The section's source slides in their stored order (strongest evidence first, or the user's
+    order once they map slides); any not in the stored list follow, in id order."""
+    have = set(slide_ids)
+    first = [x for x in dict.fromkeys(stored_order or []) if x in have]
+    seen = set(first)
+    return first + sorted(x for x in have if x not in seen)
+
+
+def capped(slides_content, cap=None, max_chars=SYNTHESIS_CHAR_CAP):
+    """(slides sent, count left out): the first `cap` slides (default: the cap in force), stopping
+    before the slide that would take the text past max_chars. A slide is sent whole or not at all,
+    never cut; the first slide is always sent whole, even past max_chars. Left out is only "not sent":
+    the slides stay in the section."""
+    cap = synthesis_slide_cap() if cap is None else cap
+    kept, chars = [], 0
+    for slide in slides_content[:cap]:
+        chars += len(slide.get("text") or "")
+        if kept and chars > max_chars:
+            break
+        kept.append(slide)
+    return kept, len(slides_content) - len(kept)
+
+
 def asset_menu(rows) -> Dict[str, List[Dict[str, Any]]]:
     """{slide_id: image assets} from content rows (id, elements JSON, course_id).
 
@@ -58,6 +102,44 @@ RETURN s.id AS id,
        collect(CASE WHEN k IS NULL THEN NULL ELSE {name: k.name, salience: t.salience, canonical: cc.name,
                                                     related_terms: t.related_terms} END) AS teaches
 """
+
+
+def slides_content_from_rows(rows) -> List[Dict[str, Any]]:
+    """The slides as synthesis sees them: each slide's elements as "[Type] text" lines (its text when it has
+    no elements) and its asset menu. Slides with no text are left out."""
+    menu = asset_menu(rows)
+    slides_content = []
+    for row in rows:
+        s_id = row['id']
+        elements_json = row.get('elements')
+        text_fallback = row.get('text', '')
+
+        formatted_text = ""
+
+        if elements_json:
+            try:
+                elements = json.loads(elements_json)
+                # Format elements into a rich string
+                # e.g. [Title] Introduction
+                #      [NarrativeText] The system consists of...
+                for el in elements:
+                    etype = el.get('type', 'Text')
+                    etext = el.get('text', '')
+                    if etext.strip():
+                        formatted_text += f"[{etype}] {etext}\n"
+            except:
+                print(f"Warning: Failed to parse elements for slide {s_id}, using fallback.")
+                formatted_text = text_fallback
+        else:
+            # Fallback for legacy slides without elements
+            formatted_text = text_fallback
+
+        if formatted_text:
+            slides_content.append({"id": s_id, "text": formatted_text, "assets": menu.get(s_id, [])})
+        else:
+            print(f"Warning: No text found for slide {s_id}")
+
+    return slides_content
 
 
 def section_notes(rows) -> List[Dict[str, Any]]:
@@ -111,6 +193,7 @@ class SynthesisService:
             MATCH (t:TargetNode {id: $id})
             OPTIONAL MATCH (t)-[:DERIVED_FROM]->(s:Slide)
             RETURN collect(s.id) as slide_ids, 
+                   t.source_slide_ids as source_order,
                    t.rationale as rationale, 
                    t.title as title,
                    t.target_layout as target_layout,
@@ -122,7 +205,7 @@ class SynthesisService:
                 self._update_status(target_node_id, 'error', "No source slides found")
                 return
 
-            slide_ids = result[0]['slide_ids']
+            slide_ids = ordered_sources(result[0]['slide_ids'], result[0].get('source_order'))
             section_rationale = result[0].get('rationale', '')
             section_title = result[0].get('title', '')
             target_layout = result[0].get('target_layout', 'documentary')  # Default to documentary
@@ -130,7 +213,6 @@ class SynthesisService:
             
             # 2. Get slide content (structured) from Neo4j (previously Weaviate)
             # We now prefer the structured 'elements' from Neo4j over flat text
-            slides_content = []
             print(f"DEBUG: Fetching content for slide IDs: {slide_ids}")
             
             # Fetch elements json from Neo4j
@@ -142,36 +224,9 @@ class SynthesisService:
             """
             content_results = self.neo4j_client.execute_query(content_query, {"slide_ids": slide_ids})
             
-            menu = asset_menu(content_results)
-            for row in content_results:
-                s_id = row['id']
-                elements_json = row.get('elements')
-                text_fallback = row.get('text', '')
-                
-                formatted_text = ""
-                
-                if elements_json:
-                    try:
-                        elements = json.loads(elements_json)
-                        # Format elements into a rich string
-                        # e.g. [Title] Introduction
-                        #      [NarrativeText] The system consists of...
-                        for el in elements:
-                            etype = el.get('type', 'Text')
-                            etext = el.get('text', '')
-                            if etext.strip():
-                                formatted_text += f"[{etype}] {etext}\n"
-                    except:
-                        print(f"Warning: Failed to parse elements for slide {s_id}, using fallback.")
-                        formatted_text = text_fallback
-                else:
-                    # Fallback for legacy slides without elements
-                    formatted_text = text_fallback
-
-                if formatted_text:
-                    slides_content.append({"id": s_id, "text": formatted_text, "assets": menu.get(s_id, [])})
-                else:
-                    print(f"Warning: No text found for slide {s_id}")
+            rank = {sid: i for i, sid in enumerate(slide_ids)}
+            content_results = sorted(content_results, key=lambda r: rank.get(r["id"], len(rank)))
+            slides_content, left_out = capped(slides_content_from_rows(content_results))
 
             if not slides_content:
                 print(f"No content found for any slides for node {target_node_id}")
@@ -242,7 +297,7 @@ class SynthesisService:
             markdown = qualify_placeholders(markdown, offered)
 
             # 4. Update Neo4j
-            self._update_result(target_node_id, markdown)
+            self._update_result(target_node_id, markdown, len(slides_content), left_out)
             print(f"Synthesis complete for node {target_node_id}")
 
         except Exception as e:
@@ -260,12 +315,14 @@ class SynthesisService:
             pass 
         self.neo4j_client.execute_query(query, params)
 
-    def _update_result(self, node_id: str, content: str):
+    def _update_result(self, node_id: str, content: str, slides_sent: int = None, slides_left_out: int = 0):
         query = """
         MATCH (n:TargetNode {id: $id}) 
-        SET n.content_markdown = $content, n.status = 'complete'
+        SET n.content_markdown = $content, n.status = 'complete',
+            n.slides_synthesized = $sent, n.slides_left_out = $left_out
         """
-        self.neo4j_client.execute_query(query, {"id": node_id, "content": content})
+        self.neo4j_client.execute_query(query, {"id": node_id, "content": content,
+                                                "sent": slides_sent, "left_out": slides_left_out})
 
     def close(self):
         self.neo4j_client.close()

@@ -23,7 +23,9 @@ api:
   # LLM_BASE_URL, LLM_MODEL, LLM_NUM_CTX (an OpenAI-compatible endpoint such as a LiteLLM proxy;
   # else OLLAMA_BASE_URL, OLLAMA_MODEL, OLLAMA_NUM_CTX), KEYCLOAK_REALM_URL, WB_STORE_WRITES ("on" lets
   # /draft, /curriculum, /project, /synthesis write to Neo4j; held otherwise),
-  # TOPAZ_DIRECTORY_URL (the fleet's Topaz directory; unset, every proposal review is refused).
+  # TOPAZ_DIRECTORY_URL (the fleet's Topaz directory; unset, every proposal review is refused),
+  # WB_SYNTHESIS_SLIDE_CAP (slides one synthesis call is sent, first in the section's order; default 16;
+  # a section with more is flagged a split candidate).
   env: {}
   # The review capability asked of Topaz is can_review:<this>. Empty refuses every review.
   alignmentReviewSubject: alignment
