@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useDroppable } from '@dnd-kit/core';
-import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { SortableContext, arrayMove, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { Sparkles, GripVertical, X, MessageSquare, ChevronRight, ChevronDown, LayoutTemplate } from 'lucide-react';
 import clsx from 'clsx';
 import { toast } from 'sonner';
@@ -202,6 +202,25 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, onRefres
         };
         if (items.length > 0) load();
     }, [items]);
+
+    // A drag within this section reorders it. The order is saved, and synthesis is sent the
+    // first slides of it (the cap), so the person decides what synthesis sees.
+    useEffect(() => {
+        const onReorder = (ev: Event) => {
+            const { activeId, overId } = (ev as CustomEvent<{ activeId: string; overId: string }>).detail;
+            const from = items.indexOf(activeId);
+            const to = items.indexOf(overId);
+            if (from < 0 || to < 0 || from === to) return;
+            const newItems = arrayMove(items, from, to);
+            setItems(newItems); // Optimistic update
+            api.mapSlideToNode(node.id, newItems).then(onRefresh, (e) => {
+                console.error("Failed to reorder slides", e);
+                onRefresh(); // Revert
+            });
+        };
+        window.addEventListener('slide-reorder', onReorder);
+        return () => window.removeEventListener('slide-reorder', onReorder);
+    }, [items, node.id, onRefresh]);
 
     const handleRemove = async (slideId: string) => {
         // Allow removing from suggestions (will convert to draft on backend)
@@ -647,7 +666,7 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, onRefres
                                                 {!!node.slides_left_out && (
                                                     <span
                                                         className="ml-2 normal-case tracking-normal font-medium text-amber-700"
-                                                        title="Synthesis is sent the strongest slides first, up to its limit; reorder the sources to change which"
+                                                        title="Synthesis is sent the first slides in this section's order, up to its limit; the rest stay in the section. Drag to reorder and choose which are sent."
                                                     >
                                                         from {node.slides_synthesized} slides, {node.slides_left_out} left out
                                                     </span>

@@ -81,7 +81,7 @@ SECTION_CAP = None       # slides kept per section
 CONCEPTS_SEARCHED = None  # key concepts searched per section
 HITS_PER_CONCEPT = 10    # hits kept per concept
 EVIDENCE_FLOOR = 0.33    # raw evidence (sum of 1/(1+rank)) a section needs to claim a slide
-SYNTHESIS_SLIDE_CAP = 16  # slides one synthesis call is sent; a section with more is a split candidate
+SYNTHESIS_SLIDE_CAP = 16  # the default of WB_SYNTHESIS_SLIDE_CAP; a section with more is a split candidate
 CONCEPTS_SHOWN = 15    # _fetch_source_outlines shows the model the top 15 per section
 
 CAUSES = [

@@ -18,8 +18,19 @@ from src.workbench.alignment import Neo4jAlignmentStore
 # --time-synthesis, 9 Dec): 12, 36 and 77 slides each took under 70s, so time does not bound it; the
 # output stayed near 2k chars whatever went in (2.4k at 12 slides, 1.7k at 77), so past a dozen or so
 # slides each one gets less than a sentence. 16 covers the largest primary section of the test sets.
+# WB_SYNTHESIS_SLIDE_CAP overrides the slide cap per deployment; SYNTHESIS_SLIDE_CAP is its default.
 SYNTHESIS_SLIDE_CAP = 16
 SYNTHESIS_CHAR_CAP = 4000
+
+
+def synthesis_slide_cap() -> int:
+    """The slide cap in force: WB_SYNTHESIS_SLIDE_CAP when it is a whole number of at least 1, else 16."""
+    raw = (os.getenv("WB_SYNTHESIS_SLIDE_CAP") or "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return SYNTHESIS_SLIDE_CAP
+    return value if value >= 1 else SYNTHESIS_SLIDE_CAP
 
 
 def ordered_sources(slide_ids, stored_order) -> List[str]:
@@ -31,9 +42,12 @@ def ordered_sources(slide_ids, stored_order) -> List[str]:
     return first + sorted(x for x in have if x not in seen)
 
 
-def capped(slides_content, cap=SYNTHESIS_SLIDE_CAP, max_chars=SYNTHESIS_CHAR_CAP):
-    """(slides sent, count left out): the first `cap` slides, stopping before the slide text passes
-    max_chars; the first slide is always sent."""
+def capped(slides_content, cap=None, max_chars=SYNTHESIS_CHAR_CAP):
+    """(slides sent, count left out): the first `cap` slides (default: the cap in force), stopping
+    before the slide that would take the text past max_chars. A slide is sent whole or not at all,
+    never cut; the first slide is always sent whole, even past max_chars. Left out is only "not sent":
+    the slides stay in the section."""
+    cap = synthesis_slide_cap() if cap is None else cap
     kept, chars = [], 0
     for slide in slides_content[:cap]:
         chars += len(slide.get("text") or "")
