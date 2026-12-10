@@ -139,10 +139,11 @@ const SortableSlideThumbnail: React.FC<{ id: string, url?: string, onRemove?: ()
 interface SynthBlockProps {
     node: TargetDraftNode;
     concepts?: SectionConcepts;
+    sections?: { id: string; title: string; level?: number }[]; // where a parked slide can be moved
     onRefresh: () => void;
 }
 
-export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, onRefresh }) => {
+export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections, onRefresh }) => {
     // Handle Drop from Source Browser to Block
     const { isOver, setNodeRef } = useDroppable({
         id: node.id,
@@ -284,10 +285,34 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, onRefres
         }
     };
 
-    const isUnassigned = node.title === "Unassigned / For Review";
+    // The generator writes "⚠️ Unassigned / For Review", so match on the flag or the title's text
+    const isUnassigned = node.is_unassigned || node.title.includes("Unassigned / For Review");
     // Robust check: Use flag OR fallback to rationale string for legacy data
     const isPlaceholder = node.is_placeholder || node.rationale === "NO_SOURCE_DATA";
-    const isSuggestion = node.is_suggestion && !isPlaceholder;
+    const isSuggestion = node.is_suggestion && !isPlaceholder && !isUnassigned;
+
+    const resolveUnplaced = async (slideId: string, action: 'accept' | 'move' | 'dismiss', targetId?: string) => {
+        try {
+            await api.resolveUnplaced(node.id, slideId, action, targetId);
+            onRefresh();
+        } catch (e) {
+            console.error("Failed to resolve unplaced slide", e);
+            alert("Failed to update this slide");
+            onRefresh();
+        }
+    };
+
+    const dismissAllUnplaced = async () => {
+        try {
+            for (const slideId of items) {
+                await api.resolveUnplaced(node.id, slideId, 'dismiss');
+            }
+        } catch (e) {
+            console.error("Failed to dismiss unplaced slides", e);
+            alert("Failed to dismiss all slides");
+        }
+        onRefresh();
+    };
 
     return (
         <div
@@ -620,23 +645,67 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, onRefres
                                 </div>
                             </div>
                         ) : isUnassigned ? (
-                            <div className="flex-1 flex flex-col items-center justify-center text-center p-6">
-                                <div className="text-slate-400 mb-4">
-                                    <p className="font-medium text-sm">Review Unassigned Slides</p>
-                                    <p className="text-xs mt-1 max-w-xs mx-auto">
-                                        These slides were not used in the generated curriculum. Drag them to other sections if needed, or clear them.
-                                    </p>
+                            <div className="flex-1 flex flex-col p-3 min-h-0">
+                                <div className="flex items-center justify-between mb-2">
+                                    <p className="font-medium text-sm text-slate-600">Review Unassigned Slides</p>
+                                    <button
+                                        onClick={dismissAllUnplaced}
+                                        disabled={items.length === 0}
+                                        className="px-3 py-1 text-xs font-medium text-red-600 bg-white border border-red-200 hover:bg-red-50 disabled:opacity-40 rounded-md shadow-sm transition-colors flex items-center gap-1"
+                                    >
+                                        <X size={12} />
+                                        Dismiss all
+                                    </button>
                                 </div>
-                                <button
-                                    onClick={() => {
-                                        // Clear all items
-                                        items.forEach(id => handleRemove(id));
-                                    }}
-                                    className="px-4 py-2 text-xs font-medium text-red-600 bg-white border border-red-200 hover:bg-red-50 rounded-md shadow-sm transition-colors flex items-center gap-2"
-                                >
-                                    <X size={14} />
-                                    Clear All Unassigned
-                                </button>
+                                <div className="flex-1 overflow-y-auto max-h-96 space-y-2 pr-1">
+                                    {(node.unplaced ?? []).map(entry => (
+                                        <div key={entry.slide_id} className="flex gap-2 p-2 bg-white border border-slate-300 rounded-md">
+                                            <div className="w-16 h-10 bg-slate-100 rounded overflow-hidden flex-shrink-0 border border-slate-200">
+                                                {thumbnails[entry.slide_id] ? (
+                                                    <img src={assetSrc(thumbnails[entry.slide_id])} alt="Thumbnail" className="w-full h-full object-cover" />
+                                                ) : (
+                                                    <div className="w-full h-full flex items-center justify-center text-[8px] text-slate-400">No Img</div>
+                                                )}
+                                            </div>
+                                            <div className="flex-1 min-w-0">
+                                                <p className="text-xs font-medium text-slate-700 truncate">
+                                                    {entry.section_title ? `Suggested: ${entry.section_title}` : 'No suggestion'}
+                                                </p>
+                                                <p className="text-[10px] text-slate-500">{entry.reason}</p>
+                                                <div className="flex items-center gap-2 mt-1">
+                                                    <button
+                                                        onClick={() => resolveUnplaced(entry.slide_id, 'accept')}
+                                                        disabled={!entry.section_id}
+                                                        className="px-2 py-0.5 text-[10px] font-medium text-slate-700 bg-slate-100 border border-slate-300 hover:bg-slate-200 disabled:opacity-40 rounded"
+                                                    >
+                                                        Accept
+                                                    </button>
+                                                    <select
+                                                        value=""
+                                                        onChange={(e) => e.target.value && resolveUnplaced(entry.slide_id, 'move', e.target.value)}
+                                                        className="px-1 py-0.5 text-[10px] text-slate-700 bg-white border border-slate-300 rounded max-w-[10rem]"
+                                                    >
+                                                        <option value="">Move to…</option>
+                                                        {(sections ?? []).map(sec => (
+                                                            <option key={sec.id} value={sec.id}>
+                                                                {'\u00a0\u00a0'.repeat(Math.max((sec.level ?? 0) - 1, 0))}{sec.title}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                    <button
+                                                        onClick={() => resolveUnplaced(entry.slide_id, 'dismiss')}
+                                                        className="px-2 py-0.5 text-[10px] font-medium text-red-600 bg-white border border-red-200 hover:bg-red-50 rounded"
+                                                    >
+                                                        Dismiss
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                    {(node.unplaced ?? []).length === 0 && (
+                                        <p className="text-xs text-slate-400 text-center py-4">Nothing left to review.</p>
+                                    )}
+                                </div>
                             </div>
                         ) : isPlaceholder && items.length === 0 && !node.content_markdown ? (
                             <div className="flex-1 flex flex-col items-center justify-center text-center p-6 bg-slate-50 rounded-lg border border-slate-200 border-dashed">

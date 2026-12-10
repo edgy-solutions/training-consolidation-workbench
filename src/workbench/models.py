@@ -19,6 +19,15 @@ class SourceSlide(BaseModel):
     course_title: Optional[str] = None   # same name the course tree shows
 
 
+class UnplacedSlide(BaseModel):
+    """A slide parked on the unassigned section, with the section the generator suggests for it and why"""
+    slide_id: str
+    section_id: Optional[str] = None
+    section_title: Optional[str] = None
+    kind: str
+    reason: str
+
+
 class TargetDraftNode(BaseModel):
     id: str             # UUID
     title: str
@@ -38,6 +47,7 @@ class TargetDraftNode(BaseModel):
     also_relevant_ids: List[str] = []  # Slides whose primary home is another section, strongest first
     slides_synthesized: Optional[int] = None  # slides the last synthesis was sent
     slides_left_out: int = 0  # slides the last synthesis was not sent (last in the section's order); they stay in the section
+    unplaced: List[UnplacedSlide] = []  # unassigned section only: a suggested home and reason per slide still on it
     split_candidate: bool = False  # more slides than one synthesis call is sent (WB_SYNTHESIS_SLIDE_CAP)
     
     # Layout Control

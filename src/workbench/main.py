@@ -27,7 +27,7 @@ from src.storage.neo4j import Neo4jClient
 from src.storage.weaviate import WeaviateClient
 from src.storage.minio import MinioClient
 from src.workbench.models import (
-    ConceptNode, SourceSlide, TargetDraftNode, SynthesisRequest, SearchRequest,
+    ConceptNode, SourceSlide, TargetDraftNode, UnplacedSlide, SynthesisRequest, SearchRequest,
     GenerateSkeletonRequest, GenerateSkeletonResponse, SkeletonRequest, ProjectTreeResponse,
     RenderRequest
 )
@@ -35,6 +35,7 @@ from src.workbench.models import (
 from src.workbench.api_prefix import ApiPrefix
 from src.workbench.source_reader import get_source_reader
 from src.workbench import alignment, asset_links, section_concepts
+from src.workbench.unplaced import unplaced_for_tree, parse_suggestions, parse_resolved
 from src.workbench.source_routes import (
     get_alignment_store, _course_name, _port_source_tree, _port_source_filters, _port_course_slides,
     _port_course_sections, _port_slide_details, _port_embedded_images,
@@ -1223,6 +1224,114 @@ def map_slides_to_node(node_id: str, slide_ids: List[str], current_user: User = 
     neo4j_client.execute_query(query, {"node_id": node_id, "slide_ids": slide_ids, "layout": new_layout, "deck_ids": deck_ids})
     return {"status": "success", "mapped_slides": len(slide_ids), "auto_layout": new_layout}
 
+class UnplacedResolve(BaseModel):
+    node_id: str
+    slide_id: str
+    action: Literal["accept", "move", "dismiss"]
+    target_node_id: Optional[str] = None
+
+
+@app.post("/draft/unplaced/resolve", dependencies=[Depends(require_store_writes)])
+def resolve_unplaced(body: UnplacedResolve, current_user: User = Depends(get_current_user)):
+    """Settle one slide on the unassigned section: accept its suggested section, move it to another, or dismiss it."""
+    _require_owned(current_user.id, body.node_id)
+    rows = neo4j_client.execute_query(
+        """
+        MATCH (n:TargetNode {id: $nid})
+        OPTIONAL MATCH (p:Project)-[:HAS_CHILD*]->(n)
+        OPTIONAL MATCH (n)-[r:SUGGESTED_SOURCE|DERIVED_FROM]->(s:Slide {id: $sid})
+        RETURN coalesce(n.is_unassigned, false) AS is_unassigned, p.id AS project_id,
+               n.unplaced_suggestions AS suggestions, n.unplaced_resolved AS resolved, count(r) AS on_node
+        """,
+        {"nid": body.node_id, "sid": body.slide_id},
+    )
+    row = rows[0] if rows else None
+    if not row or not row["is_unassigned"] or not row["on_node"]:
+        raise HTTPException(status_code=404, detail="That slide is not on this unassigned section")
+
+    def target_info(target_id):
+        found = neo4j_client.execute_query(
+            """
+            MATCH (t:TargetNode {id: $tid})
+            OPTIONAL MATCH (p:Project)-[:HAS_CHILD*]->(t)
+            RETURN t.status AS status, coalesce(t.is_unassigned, false) AS is_unassigned, p.id AS project_id
+            """,
+            {"tid": target_id},
+        )
+        return found[0] if found else None
+
+    target_id = None
+    target = None
+    if body.action == "accept":
+        stored = next((d for d in parse_suggestions(row["suggestions"]) if d["slide_id"] == body.slide_id), None)
+        target_id = stored.get("section_id") if stored else None
+        target = target_info(target_id) if target_id else None
+        if target is None or target["is_unassigned"] or target["project_id"] != row["project_id"]:
+            raise HTTPException(status_code=409, detail="no suggested section")
+    elif body.action == "move":
+        target_id = body.target_node_id
+        if not target_id or target_id == body.node_id:
+            raise HTTPException(status_code=400, detail="move needs a different target section")
+        target = target_info(target_id)
+        if target is None or target["is_unassigned"] or target["project_id"] != row["project_id"]:
+            raise HTTPException(status_code=400, detail="the target must be a section of the same project")
+        _require_owned(current_user.id, target_id)
+
+    if target_id is not None:
+        if target["status"] == "suggestion":
+            neo4j_client.execute_query(
+                """
+                MATCH (t:TargetNode {id: $tid})
+                MATCH (s:Slide {id: $sid})
+                MERGE (t)-[:SUGGESTED_SOURCE]->(s)
+                SET t.suggested_order = CASE WHEN $sid IN coalesce(t.suggested_order, [])
+                        THEN coalesce(t.suggested_order, []) ELSE coalesce(t.suggested_order, []) + [$sid] END,
+                    t.also_relevant_ids = [x IN coalesce(t.also_relevant_ids, []) WHERE x <> $sid]
+                """,
+                {"tid": target_id, "sid": body.slide_id},
+            )
+        else:
+            neo4j_client.execute_query(
+                """
+                MATCH (t:TargetNode {id: $tid})
+                MATCH (s:Slide {id: $sid})
+                MERGE (t)-[:DERIVED_FROM]->(s)
+                SET t.source_slide_ids = CASE WHEN $sid IN coalesce(t.source_slide_ids, [])
+                        THEN coalesce(t.source_slide_ids, []) ELSE coalesce(t.source_slide_ids, []) + [$sid] END,
+                    t.also_relevant_ids = [x IN coalesce(t.also_relevant_ids, []) WHERE x <> $sid]
+                """,
+                {"tid": target_id, "sid": body.slide_id},
+            )
+            deck = slide_decks([body.slide_id]).get(body.slide_id)
+            if deck:
+                neo4j_client.execute_query(
+                    """
+                    MATCH (p:Project)-[:HAS_CHILD*]->(t:TargetNode {id: $tid})
+                    SET p.source_deck_ids = coalesce(p.source_deck_ids, [])
+                        + [d IN $deck_ids WHERE NOT d IN coalesce(p.source_deck_ids, [])]
+                    """,
+                    {"tid": target_id, "deck_ids": [deck]},
+                )
+
+    resolved = parse_resolved(row["resolved"]) + [{
+        "slide_id": body.slide_id, "action": body.action, "target_node_id": target_id,
+        "user": current_user.id, "at": datetime.now(timezone.utc).isoformat(),
+    }]
+    neo4j_client.execute_query(
+        """
+        MATCH (n:TargetNode {id: $nid})
+        OPTIONAL MATCH (n)-[r:SUGGESTED_SOURCE|DERIVED_FROM]->(:Slide {id: $sid})
+        DELETE r
+        WITH DISTINCT n
+        SET n.suggested_order = [x IN coalesce(n.suggested_order, []) WHERE x <> $sid],
+            n.source_slide_ids = [x IN coalesce(n.source_slide_ids, []) WHERE x <> $sid],
+            n.unplaced_resolved = $resolved
+        """,
+        {"nid": body.node_id, "sid": body.slide_id, "resolved": json.dumps(resolved)},
+    )
+    return {"status": "ok", "action": body.action, "slide_id": body.slide_id, "target_node_id": target_id}
+
+
 def split_candidate(row) -> bool:
     """A section with more slides than one synthesis call is sent: a candidate to split in two."""
     if row.get("is_unassigned") or row.get("is_placeholder"):
@@ -1379,6 +1488,7 @@ def get_draft_structure(project_id: str, current_user: User = Depends(get_curren
            n.suggested_order as suggested_order,
            n.slides_synthesized as slides_synthesized,
            coalesce(n.slides_left_out, 0) as slides_left_out,
+           n.unplaced_suggestions as unplaced_json,
            parent.id as parent_id, 
            collect(distinct s.id) as source_refs,
            collect(distinct ss.id) as suggested_source_ids
@@ -1407,9 +1517,15 @@ def get_draft_structure(project_id: str, current_user: User = Depends(get_curren
             level=0
         ))
 
+    titles_by_id = {r["id"]: r["title"] for r in results}
     for row in results:
         # Determine if it's a suggestion based on status
         is_suggestion = row["status"] == "suggestion"
+        suggested_ids = ordered_sources(row["suggested_source_ids"], row.get("suggested_order"))
+        source_ids = ordered_sources(row["source_refs"], row.get("source_order"))
+        unplaced = []
+        if row.get("is_unassigned"):
+            unplaced = unplaced_for_tree(row.get("unplaced_json"), suggested_ids + source_ids, titles_by_id)
         
         nodes.append(TargetDraftNode(
             id=row["id"],
@@ -1418,9 +1534,10 @@ def get_draft_structure(project_id: str, current_user: User = Depends(get_curren
             status=row["status"] or "empty",
             content_markdown=row["content"],
             # in the order synthesis is sent them: the user's (or accepted evidence) order, strongest first
-            source_refs=ordered_sources(row["source_refs"], row.get("source_order")),
+            source_refs=source_ids,
             is_suggestion=is_suggestion,
-            suggested_source_ids=ordered_sources(row["suggested_source_ids"], row.get("suggested_order")),
+            suggested_source_ids=suggested_ids,
+            unplaced=unplaced,
             also_relevant_ids=row.get("also_relevant_ids") or [],
             slides_synthesized=row.get("slides_synthesized"),
             slides_left_out=row.get("slides_left_out") or 0,

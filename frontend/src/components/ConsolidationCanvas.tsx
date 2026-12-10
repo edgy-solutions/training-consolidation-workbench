@@ -47,6 +47,11 @@ export const ConsolidationCanvas: React.FC<ConsolidationCanvasProps> = ({ projec
         return structure.filter(n => n.id !== projectId);
     }, [structure, projectId]);
 
+    // The sections a parked slide can be moved to: every node but the root and the parking lot
+    const moveTargets = useMemo(() => allProjectNodes
+        .filter(n => !n.is_unassigned && !n.title.includes("Unassigned / For Review"))
+        .map(n => ({ id: n.id, title: n.title, level: n.level })), [allProjectNodes]);
+
     // Build a map of parent -> children for hierarchy
     const childrenByParent = useMemo(() => {
         const map = new Map<string, typeof allProjectNodes>();
@@ -165,7 +170,7 @@ export const ConsolidationCanvas: React.FC<ConsolidationCanvasProps> = ({ projec
                                                     <span>Subsection</span>
                                                 </div>
                                             )}
-                                            <SynthBlock key={node.id} node={node} concepts={sectionConcepts[node.id]} onRefresh={fetchStructure} />
+                                            <SynthBlock key={node.id} node={node} concepts={sectionConcepts[node.id]} sections={moveTargets} onRefresh={fetchStructure} />
                                         </div>
                                     );
                                 })}

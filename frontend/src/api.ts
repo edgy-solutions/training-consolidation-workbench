@@ -69,6 +69,8 @@ export interface TargetDraftNode {
     is_suggestion?: boolean;
     is_placeholder?: boolean; // Flag for "NO_SOURCE_DATA" sections
     is_unassigned?: boolean; // Flag for "Unassigned / For Review" section
+    // Unassigned section only: a suggested home and the reason for each slide still on it
+    unplaced?: { slide_id: string; section_id: string | null; section_title: string | null; kind: string; reason: string }[];
     section_type?: string; // Template section type (introduction, mandatory_safety, technical, mandatory_assessment)
     suggested_source_ids?: string[];
     rationale?: string;
@@ -266,6 +268,12 @@ export const api = {
     },
     mapSlideToNode: async (nodeId: string, slideIds: string[]) => {
         const res = await axios.put(`${API_URL}/draft/node/map`, slideIds, { params: { node_id: nodeId } });
+        return res.data;
+    },
+    resolveUnplaced: async (nodeId: string, slideId: string, action: 'accept' | 'move' | 'dismiss', targetNodeId?: string) => {
+        const res = await axios.post(`${API_URL}/draft/unplaced/resolve`, {
+            node_id: nodeId, slide_id: slideId, action, target_node_id: targetNodeId ?? null,
+        });
         return res.data;
     },
     getDraftStructure: async (projectId: string) => {
