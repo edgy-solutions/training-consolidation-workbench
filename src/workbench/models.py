@@ -36,6 +36,9 @@ class TargetDraftNode(BaseModel):
     rationale: Optional[str] = None  # AI-generated rationale for this section
     suggested_source_ids: List[str] = []  # Slide IDs suggested by AI
     also_relevant_ids: List[str] = []  # Slides whose primary home is another section, strongest first
+    slides_synthesized: Optional[int] = None  # slides the last synthesis was sent
+    slides_left_out: int = 0  # slides the last synthesis left out, weakest first (SYNTHESIS_SLIDE_CAP)
+    split_candidate: bool = False  # more slides than one synthesis call is sent
     
     # Layout Control
     target_layout: str = "documentary"  # Default layout

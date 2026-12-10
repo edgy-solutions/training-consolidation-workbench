@@ -28,6 +28,10 @@ Each set also records its model calls next to the placement numbers: every attem
 retries and the client's time limit (src/dspy_modules/llm_calls.py). A replay or fallback run did not
 call the model, so its retries are unmeasured (None), never zero. A change that places more slides
 but pushes a call past the limit is not an improvement.
+
+`--time-synthesis 12,24,48 --scenario four --replay DIR` times one real synthesis call per slide
+count, on the first N slides (strongest first) of the replayed outline's largest section, and writes
+<out>/synthesis_times.json; it sets the cap on slides sent to synthesis.
 """
 import argparse
 import contextlib
@@ -77,6 +81,7 @@ SECTION_CAP = None       # slides kept per section
 CONCEPTS_SEARCHED = None  # key concepts searched per section
 HITS_PER_CONCEPT = 10    # hits kept per concept
 EVIDENCE_FLOOR = 0.33    # raw evidence (sum of 1/(1+rank)) a section needs to claim a slide
+SYNTHESIS_SLIDE_CAP = 16  # slides one synthesis call is sent; a section with more is a split candidate
 CONCEPTS_SHOWN = 15    # _fetch_source_outlines shows the model the top 15 per section
 
 CAUSES = [
@@ -486,7 +491,8 @@ def score(name, decks, readers, deck_of, result, calls, seen, seconds):
         "outline": {"sections": len(sections), "by_level": {str(k): v for k, v in sorted(levels.items())},
                     "placeholders": sum(1 for s in sections if s.get("is_placeholder")),
                     "with_no_slides": sum(1 for n in per_section if n == 0),
-                    "at_cap": sum(1 for n in per_section if SECTION_CAP and n >= SECTION_CAP)},
+                    "at_cap": sum(1 for n in per_section if SECTION_CAP and n >= SECTION_CAP),
+                    "split_candidates": sum(1 for n in per_section if n > SYNTHESIS_SLIDE_CAP)},
         "slides_per_section": ({"min": min(per_section), "median": statistics.median(per_section),
                                 "max": max(per_section), "mean": round(statistics.mean(per_section), 2)}
                                if per_section else {}),
@@ -543,7 +549,8 @@ def summary(res):
              f"fit: {s['placed_fit']} placed slides teach a key concept of a section they are in;"
              f" {s['placements_fit']} of {s['placements']} placements; {s['also_relevant']} also-relevant listings",
              f"outline: {o['sections']} sections, by level {o['by_level']}, {o['placeholders']} placeholders,"
-             f" {o['with_no_slides']} with no slides, {o['at_cap']} at the {SECTION_CAP or 'no'}-slide cap",
+             f" {o['with_no_slides']} with no slides, {o['at_cap']} at the {SECTION_CAP or 'no'}-slide cap,"
+             f" {o.get('split_candidates', '?')} split candidates (over {SYNTHESIS_SLIDE_CAP} slides)",
              f"slides per section: {p}",
              f"source sections: {res['source_sections']}",
              model_line(res.get("model")),
@@ -581,6 +588,78 @@ def compare(before, after):
         f" ({model_brief(b[k].get('model'))} -> {model_brief(a[k].get('model'))})" for k in keys))
 
 
+# ------------------------------------------------------- synthesis time ---
+
+def synthesis_pool(name, recording):
+    """The largest section of a replayed outline, as synthesis would see it with no cap: every slide
+    with evidence for it (before primary homes), strongest first, as content rows."""
+    import src.services.generator_service as gs
+    readers = [load_deck(d) for d in SCENARIOS[name]]
+    rows = {i: {"id": i, "elements": s.get("elements"), "text": s.get("text"), "course_id": r.course_id}
+            for r in readers for i, s in r._slides.items()}
+    seen = {}
+    real = gs.assign_primary_homes
+
+    def spy(sections):
+        seen["sections"] = copy.deepcopy(sections)
+        real(sections)
+
+    gs.assign_primary_homes = spy
+    try:
+        with open(REPO / "tmp" / "outline-score" / "pool.log", "w", encoding="utf-8") as log:
+            run_scenario(name, SCENARIOS[name], "replay", recording, "bm25", log)
+    finally:
+        gs.assign_primary_homes = real
+    section = max((s for s in seen["sections"] if not s.get("is_unassigned")),
+                  key=lambda s: len(s["suggested_slides"]))
+    return section, [rows[x["slide_id"]] for x in section["suggested_slides"]]
+
+
+def time_synthesis(name, sizes, recording, out):
+    """One real ContentSynthesizer call per size (the first N slides of the largest section's pool),
+    timed from the LLM call log. dspy's cache is off, so every call reaches the model."""
+    import dspy
+    from src.dspy_modules import llm_calls
+    from src.dspy_modules.config import shared_lm  # noqa: F401  (configures the LM)
+    from src.dspy_modules.synthesizer import ContentSynthesizer
+    from src.services.synthesis_service import slides_content_from_rows
+    dspy.configure_cache(enable_disk_cache=False, enable_memory_cache=False)
+    section, rows = synthesis_pool(name, recording)
+    focus = [{"concept": c, "terms": []} for c in section.get("key_concepts") or []]
+    runs, outputs = [], {}
+    for n in sizes:
+        slides = slides_content_from_rows(rows[:n])
+        chars = sum(len(x["text"]) for x in slides)
+        mark = llm_calls.mark()
+        t0 = time.time()
+        error, output = "", ""
+        try:
+            res = ContentSynthesizer()(slides, "Professional standard", section_title=section["title"],
+                                       section_rationale=section.get("rationale", ""),
+                                       section_notes=[], section_concepts=focus)
+            output = json.dumps(res) if not isinstance(res, str) else res
+        except Exception as e:  # a failed call is a measurement too
+            error = f"{type(e).__name__}: {str(e)[:200]}"
+        attempts = llm_calls.calls_since(mark)
+        outputs[n] = output
+        runs.append({"slides_asked": n, "slides_sent": len(slides), "input_chars": chars,
+                     "seconds": round(time.time() - t0, 1), "output_chars": len(output), "error": error,
+                     "attempts": [{k: a[k] for k in ("started_utc", "seconds", "outcome", "cache_hit")}
+                                  for a in attempts]})
+        print(f"{n} slides ({len(slides)} sent, {chars} chars): {runs[-1]['seconds']}s, "
+              f"{len(attempts)} attempt(s), output {len(output)} chars{' ERROR ' + error if error else ''}",
+              flush=True)
+    from src.llm_settings import llm_settings
+    (out / "synthesis_times.json").write_text(json.dumps(
+        {"scenario": name, "section_slides": len(rows), "model": llm_settings().model,
+         "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "runs": runs},
+        indent=1), encoding="utf-8")
+    # the synthesized text stays in tmp: reports give sizes and times, never slide-derived text
+    (out / "synthesis_outputs.json").write_text(json.dumps(outputs, indent=1), encoding="utf-8")
+    print(f"wrote {out / 'synthesis_times.json'}")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--scenario", action="append", choices=sorted(SCENARIOS), help="default: all scenarios")
@@ -591,12 +670,21 @@ def main(argv=None):
                    help="model (default) or the generator's no-model fallback")
     g.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"), help="three-line before/after")
     ap.add_argument("--search", choices=["bm25", "fixture"], default="bm25")
+    ap.add_argument("--time-synthesis", metavar="N,N,...",
+                    help="with --replay and one --scenario: time one synthesis call per slide count")
     ap.add_argument("--out", default=str(REPO / "tmp" / "outline-score" / "latest"))
     args = ap.parse_args(argv)
 
     if args.compare:
         compare(*args.compare)
         return 0
+    if args.time_synthesis:
+        if not (args.replay and args.scenario and len(args.scenario) == 1):
+            ap.error("--time-synthesis needs --replay DIR and one --scenario")
+        out = Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        return time_synthesis(args.scenario[0], [int(x) for x in args.time_synthesis.split(",")],
+                              json.loads((Path(args.replay) / "outlines.json").read_text()), out)
     mode = "replay" if args.replay else (args.harmonizer or "model")
     out = Path(args.record or args.out)
     out.mkdir(parents=True, exist_ok=True)

@@ -377,6 +377,14 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, onRefres
                     <span className="text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full whitespace-nowrap">
                         {items.length} Sources
                     </span>
+                    {node.split_candidate && (
+                        <span
+                            className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full border border-amber-200 whitespace-nowrap"
+                            title="More slides than one synthesis call is sent; consider splitting this section in two"
+                        >
+                            Split candidate
+                        </span>
+                    )}
                 </div>
             </div>
 
@@ -636,6 +644,14 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, onRefres
                                         <div className="flex items-center justify-between mb-2">
                                             <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                                                 Editable Content
+                                                {!!node.slides_left_out && (
+                                                    <span
+                                                        className="ml-2 normal-case tracking-normal font-medium text-amber-700"
+                                                        title="Synthesis is sent the strongest slides first, up to its limit; reorder the sources to change which"
+                                                    >
+                                                        from {node.slides_synthesized} slides, {node.slides_left_out} left out
+                                                    </span>
+                                                )}
                                             </div>
                                             <button
                                                 onClick={() => {
