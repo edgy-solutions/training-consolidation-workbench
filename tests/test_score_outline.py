@@ -47,7 +47,7 @@ def test_fallback_run_counts_add_up(tmp_path, capsys):
         assert s["placed"] + s["unplaced"] == s["ingested"] > 0
         assert sum(r["unplaced_by_cause"].values()) == s["unplaced"]
         assert set(r["unplaced_by_cause"]) <= known
-        assert all(set(d) == {"deck", "slide", "cause", "why"} for d in r["unplaced"])  # no slide text
+        assert all(set(d) == {"deck", "slide", "cause", "why", "suggested_kind"} for d in r["unplaced"])  # no slide text
     assert (tmp_path / "outlines.json").exists()
     # the outline saved by one run replays to the same scores
     again = tmp_path / "again"

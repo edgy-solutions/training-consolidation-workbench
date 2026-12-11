@@ -246,9 +246,11 @@ class OverlapSearch:
 class TracingSearch:
     """Records every search the generator makes, with the full ranking behind each."""
 
-    def __init__(self, inner):
+    def __init__(self, inner, teaching=None):
         self.inner = inner
         self.calls = []
+        if teaching is not None:  # the generator asks the reader which slides teach the outline's concepts
+            self.slides_teaching = teaching
 
     def search(self, query, course_ids, limit):
         hits = self.inner.search(query, course_ids, limit)
@@ -307,7 +309,8 @@ def run_scenario(name, decks, harmonizer_mode, recording, search_mode, log):
     readers = [load_deck(d) for d in decks]
     deck_of = {s: d for d, r in zip(decks, readers) for s in r._slides}
     multi = MultiFixtureReader(readers)
-    search = TracingSearch(Bm25Search(readers) if search_mode == "bm25" else OverlapSearch(multi))
+    search = TracingSearch(Bm25Search(readers) if search_mode == "bm25" else OverlapSearch(multi),
+                           teaching=multi.slides_teaching)
     graph = FixtureGraph(readers)
     seen = {}
 
@@ -340,9 +343,9 @@ def run_scenario(name, decks, harmonizer_mode, recording, search_mode, log):
             self.harmonizer = None
             self.calls = []
 
-        def _find_matching_slides_iterative(self, key_concepts, allowed_course_ids=None):
+        def _find_matching_slides_iterative(self, key_concepts, allowed_course_ids=None, below_floor=None):
             before = len(search.calls)
-            found = super()._find_matching_slides_iterative(key_concepts, allowed_course_ids)
+            found = super()._find_matching_slides_iterative(key_concepts, allowed_course_ids, below_floor)
             self.calls.append({"searches": search.calls[before:], "kept": [s["slide_id"] for s in found]})
             return found
 
@@ -432,6 +435,7 @@ def score(name, decks, readers, deck_of, result, calls, seen, seconds):
         for q in c["searches"]:
             queries[_key(q["query"])].append(q)
 
+    suggestion_of = {u["slide_id"]: u for u in (unassigned or {}).get("unplaced_suggestions", [])}
     detail = []
     for s in unplaced:
         r = all_slides[s]
@@ -463,7 +467,8 @@ def score(name, decks, readers, deck_of, result, calls, seen, seconds):
                      if s in q["ranked"]]
             cause = "past_hit_limit" if ranks else "search_no_match"
             why = f"best rank {min(ranks) + 1}" if ranks else ""
-        detail.append({"deck": deck_of[s], "slide": slide["number"], "cause": cause, "why": why})
+        detail.append({"deck": deck_of[s], "slide": slide["number"], "cause": cause, "why": why,
+                       "suggested_kind": (suggestion_of.get(s) or {}).get("kind")})
 
     # fit: does a placed slide teach one of the key concepts of the section it was placed in?
     teaches = {s: {_key(t["concept"]) for t in r._teaches.get(s, [])} for s, r in all_slides.items()}
@@ -478,6 +483,21 @@ def score(name, decks, readers, deck_of, result, calls, seen, seconds):
                 fit_slides.add(sl["slide_id"])
     also = sum(len(sec.get("also_relevant", [])) for sec in real_sections)
 
+    # suggested homes for the unplaced: does the slide teach a key concept of the section suggested for it?
+    suggested = suggested_fit = 0
+    by_kind = {}
+    for u in suggestion_of.values():
+        row = by_kind.setdefault(u["kind"], {"n": 0, "fit": 0})
+        row["n"] += 1  # every unplaced slide, by kind; no_text and none carry no section, so no fit
+        idx = u.get("section_index")
+        if idx is None:
+            continue
+        suggested += 1
+        sec_keys = {_key(c) for c in result["sections"][idx].get("key_concepts", [])}
+        if teaches.get(u["slide_id"], set()) & sec_keys:
+            suggested_fit += 1
+            row["fit"] += 1
+
     per_section = [len(s.get("suggested_slides", [])) for s in real_sections]
     levels = Counter(s.get("level", 0) or 0 for s in sections)
     return {
@@ -486,7 +506,9 @@ def score(name, decks, readers, deck_of, result, calls, seen, seconds):
                    "in_review_list": len(parked),
                    "placed_more_than_once": sum(1 for v in placed.values() if v > 1),
                    "placed_fit": len(fit_slides), "placements": placements,
-                   "placements_fit": fit_placements, "also_relevant": also},
+                   "placements_fit": fit_placements, "also_relevant": also,
+                   "unplaced_suggested": suggested, "unplaced_suggested_fit": suggested_fit},
+        "unplaced_suggestions_by_kind": by_kind,
         "unplaced_by_cause": dict(Counter(d["cause"] for d in detail).most_common()),
         "outline": {"sections": len(sections), "by_level": {str(k): v for k, v in sorted(levels.items())},
                     "placeholders": sum(1 for s in sections if s.get("is_placeholder")),
@@ -553,6 +575,10 @@ def summary(res):
              f" {o.get('split_candidates', '?')} split candidates (over {SYNTHESIS_SLIDE_CAP} slides)",
              f"slides per section: {p}",
              f"source sections: {res['source_sections']}",
+             f"unplaced with a suggestion: {s.get('unplaced_suggested', '?')} of {s['unplaced']}"
+             f" (fit {s.get('unplaced_suggested_fit', '?')}); by kind: "
+             + (", ".join(f"{k} {v['n']}/{v['fit']}" for k, v in res.get("unplaced_suggestions_by_kind", {}).items())
+                or "none"),
              model_line(res.get("model")),
              "unplaced by cause:"]
     for k, v in res["unplaced_by_cause"].items():
@@ -576,7 +602,9 @@ def compare(before, after):
     print(f"{head}: placed {x['placed']} -> {y['placed']} of {y['ingested']} slides"
           f" (teach a key concept of their section {_fit(x)} -> {_fit(y)});"
           f" unplaced {x['unplaced']} -> {y['unplaced']}"
-          f" (not in the review list {x['unplaced'] - x['in_review_list']} -> {y['unplaced'] - y['in_review_list']})")
+          f" (not in the review list {x['unplaced'] - x['in_review_list']} -> {y['unplaced'] - y['in_review_list']})"
+          f"; unplaced suggested {x.get('unplaced_suggested', '?')} -> {y.get('unplaced_suggested', '?')}"
+          f" (fit {x.get('unplaced_suggested_fit', '?')} -> {y.get('unplaced_suggested_fit', '?')})")
     o, p = b[head]["outline"], a[head]["outline"]
     m, n = b[head]["slides_per_section"], a[head]["slides_per_section"]
     print(f"{head}: sections {o['sections']} -> {p['sections']}, below top level"

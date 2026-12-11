@@ -1,6 +1,7 @@
 """
 Service for generating consolidated curricula from source materials.
 """
+import json
 import re
 import uuid
 import os
@@ -69,18 +70,85 @@ EVIDENCE_FLOOR = 0.33    # raw evidence a section needs to claim a slide: one hi
 
 def _add_evidence(found: Dict, slide_id: str, concept: str, rank: int, preview: str) -> None:
     sl = found.setdefault(slide_id, {'slide_id': slide_id, 'text_preview': preview, 'match_reason': concept,
-                                     'evidence': 0.0, 'matched_concepts': []})
+                                     'evidence': 0.0, 'matched_concepts': [], 'best_rank': rank})
     sl['evidence'] = round(sl['evidence'] + 1 / (1 + rank), 4)
+    sl['best_rank'] = min(sl.get('best_rank', rank), rank)
     sl['matched_concepts'].append(concept)
 
 
-def _by_evidence(found: Dict, concepts_searched: int) -> List[Dict]:
+def _by_evidence(found: Dict, concepts_searched: int, below_floor: Optional[Dict] = None) -> List[Dict]:
     """Evidence per concept searched, strongest first; equal evidence keeps the order found. A slide whose
-    raw evidence is under EVIDENCE_FLOOR (a single hit past the top 3) is not claimed by this section."""
+    raw evidence is under EVIDENCE_FLOOR (a single hit past the top 3) is not claimed by this section; when
+    `below_floor` is a dict those near misses are recorded in it: slide_id -> {evidence, concept, rank}."""
     kept = [sl for sl in found.values() if sl['evidence'] >= EVIDENCE_FLOOR]
+    if below_floor is not None:
+        for sl in found.values():
+            if sl['evidence'] < EVIDENCE_FLOOR:
+                below_floor[sl['slide_id']] = {'evidence': sl['evidence'], 'concept': sl['match_reason'],
+                                               'rank': sl.get('best_rank', 0)}
     for sl in kept:
         sl['evidence'] = round(sl['evidence'] / max(concepts_searched, 1), 4)
     return sorted(kept, key=lambda sl: -sl['evidence'])
+
+
+def _norm_concept(name) -> str:
+    return str(name or '').strip().lower()
+
+
+def suggest_homes(unplaced: List[Dict], sections: List[Dict], below_floor_by_section: Dict,
+                  teaching_rows: List[Dict], slide_text: Dict) -> List[Dict]:
+    """A suggested home and a reason for each unplaced slide, in the unplaced list's order. Rules, first wins:
+    teaches (the slide teaches key concepts of an eligible section), weak_search (a section's search found it
+    below the floor), then no suggestion (no_text, none). Eligible sections are all but the unassigned one."""
+    eligible = [i for i, sec in enumerate(sections) if not sec.get('is_unassigned')]
+    sec_concepts = {}  # section index -> {normalised concept: concept as the section lists it}
+    for i in eligible:
+        named = {}
+        for c in sections[i].get('key_concepts') or []:
+            named.setdefault(_norm_concept(c), str(c).strip())
+        sec_concepts[i] = named
+    taught = {}  # slide_id -> {normalised concept: salience}
+    for row in teaching_rows or []:
+        key = _norm_concept(row.get('concept'))
+        sal = float(row.get('salience') or 0)
+        d = taught.setdefault(row.get('slide_id'), {})
+        d[key] = max(d.get(key, 0.0), sal)
+
+    out = []
+    for sl in unplaced:
+        sid = sl['slide_id']
+        entry = {'slide_id': sid, 'section_index': None, 'kind': 'none', 'reason': ''}
+        best = None  # ((shared count, salience sum, -index), index, concept)
+        for i in eligible:
+            shared = [k for k in taught.get(sid, {}) if k and k in sec_concepts[i]]
+            if not shared:
+                continue
+            score = (len(shared), sum(taught[sid][k] for k in shared), -i)
+            if best is None or score > best[0]:
+                top = max(shared, key=lambda k: taught[sid][k])
+                best = (score, i, sec_concepts[i][top])
+        if best is not None:
+            entry.update(section_index=best[1], kind='teaches',
+                         reason=f"Teaches \u201c{best[2]}\u201d, a key concept of this section")
+            out.append(entry)
+            continue
+        weak = None  # ((evidence, -index), index, info)
+        for i in eligible:
+            info = (below_floor_by_section.get(i) or {}).get(sid)
+            if info and (weak is None or (info['evidence'], -i) > weak[0]):
+                weak = ((info['evidence'], -i), i, info)
+        if weak is not None:
+            info = weak[2]
+            entry.update(section_index=weak[1], kind='weak_search',
+                         reason=f"This section's search for \u201c{info['concept']}\u201d found it at rank "
+                                f"{int(info['rank']) + 1}, below the bar for placing it")
+        elif not (slide_text.get(sid) or '').strip():
+            entry.update(kind='no_text', reason="The slide has no text")
+        else:
+            entry.update(kind='none', reason="No section's search found it, and it teaches none of the "
+                                             "outline's key concepts")
+        out.append(entry)
+    return out
 
 
 def assign_primary_homes(sections: List[Dict]) -> None:
@@ -192,6 +260,7 @@ class GeneratorService:
         # Step 3: For each target section, find matching slides (FILTERED by source courses)
         progress("slides")
         enriched_sections = []
+        below_floor_by_section = {}
         for section in consolidated_sections:
             
             # New Logic: Trust the explicit signal from the LLM
@@ -206,9 +275,12 @@ class GeneratorService:
                 continue
 
             # Normal logic for populated sections
+            below_floor = {}
+            below_floor_by_section[len(enriched_sections)] = below_floor
             suggested_slides = self._find_matching_slides_iterative(
                 section.get('key_concepts', []),
-                allowed_course_ids=source_course_ids
+                allowed_course_ids=source_course_ids,
+                below_floor=below_floor
             )
 
             enriched_sections.append({
@@ -235,12 +307,18 @@ class GeneratorService:
                 for s in all_source_slides if s['id'] in unassigned_ids
             ]
             
+            slide_text = {s['id']: s.get('text') or '' for s in all_source_slides}
+            teaching_rows = self._teaching_rows(enriched_sections, set(slide_text) & unassigned_ids)
+            suggestions = suggest_homes(unassigned_slides_data, enriched_sections, below_floor_by_section,
+                                        teaching_rows, slide_text)
+
             enriched_sections.append({
                 'title': "⚠️ Unassigned / For Review",
                 'rationale': "Slides available in source material but not used by the AI strategy.",
                 'key_concepts': [],
                 'suggested_slides': unassigned_slides_data,
-                'is_unassigned': True
+                'is_unassigned': True,
+                'unplaced_suggestions': suggestions
             })
 
         # Step 5: Persist
@@ -253,6 +331,25 @@ class GeneratorService:
             'sections': enriched_sections,
             'unassigned_count': len(unassigned_ids)
         }
+
+    def _teaching_rows(self, sections: List[Dict], unplaced_ids: set) -> List[Dict]:
+        """The reader's teaches rows for the key concepts of every eligible section, kept for unplaced slides."""
+        reader = getattr(self, 'reader', None)
+        if reader is None or not hasattr(reader, 'slides_teaching'):
+            return []
+        names = []
+        for sec in sections:
+            if not sec.get('is_unassigned'):
+                names.extend(sec.get('key_concepts') or [])
+        names = list(dict.fromkeys(names))
+        if not names:
+            return []
+        try:
+            rows = reader.slides_teaching(names)
+        except Exception as e:
+            print(f"Teaches lookup failed: {e}")
+            return []
+        return [r for r in rows if r.get('slide_id') in unplaced_ids]
 
     def _fetch_all_slides_for_courses(self, course_ids: List[str]) -> List[Dict]:
         """Fetch all slides for the given list of course IDs"""
@@ -452,7 +549,8 @@ class GeneratorService:
         
         return outlines, list(course_ids), all_known_concepts
     
-    def _find_matching_slides_iterative(self, key_concepts: List[str], allowed_course_ids: List[str] = None) -> List[Dict]:
+    def _find_matching_slides_iterative(self, key_concepts: List[str], allowed_course_ids: List[str] = None,
+                                        below_floor: Optional[Dict] = None) -> List[Dict]:
         """
         Iterative Search: Queries each concept individually to ensure specific coverage.
         Deduplicates results.
@@ -461,7 +559,7 @@ class GeneratorService:
         if not key_concepts:
             return []
         if self.reader is not None:
-            return self._find_matching_slides_via_reader(key_concepts[:CONCEPTS_SEARCHED], allowed_course_ids)
+            return self._find_matching_slides_via_reader(key_concepts[:CONCEPTS_SEARCHED], allowed_course_ids, below_floor)
         
         unique_slides = {} # Map slide_id -> slide_data
         
@@ -510,9 +608,10 @@ class GeneratorService:
             except Exception as e:
                 print(f"Search failed for concept '{concept}': {e}")
 
-        return _by_evidence(unique_slides, len(priority_concepts))
+        return _by_evidence(unique_slides, len(priority_concepts), below_floor)
     
-    def _find_matching_slides_via_reader(self, concepts: List[str], allowed_course_ids: List[str] = None) -> List[Dict]:
+    def _find_matching_slides_via_reader(self, concepts: List[str], allowed_course_ids: List[str] = None,
+                                         below_floor: Optional[Dict] = None) -> List[Dict]:
         """The reader's search (live: BM25 on DocumentChunk, contract §6), one concept at a time, deduplicated."""
         unique_slides = {}
         for concept in concepts:
@@ -524,7 +623,7 @@ class GeneratorService:
             print(f"DEBUG: Concept '{concept}' found {len(ids)} hits")
             for rank, sid in enumerate(ids):
                 _add_evidence(unique_slides, sid, concept, rank, '')
-        return _by_evidence(unique_slides, len(concepts))
+        return _by_evidence(unique_slides, len(concepts), below_floor)
 
     def _persist_project(self, sections: List[Dict], title: str = "New Curriculum", user_id: Optional[str] = None,
                          source_deck_ids: Optional[List[str]] = None) -> str:
@@ -606,6 +705,17 @@ class GeneratorService:
                 }
             )
             
+            if section.get('is_unassigned') and section.get('unplaced_suggestions') is not None:
+                stored = [{'slide_id': u['slide_id'],
+                           'section_id': (target_ids[u['section_index']]
+                                          if u.get('section_index') is not None else None),
+                           'kind': u['kind'], 'reason': u['reason']}
+                          for u in section['unplaced_suggestions']]
+                self.neo4j_client.execute_query(
+                    "MATCH (t:TargetNode {id: $target_id}) SET t.unplaced_suggestions = $unplaced",
+                    {"target_id": target_id, "unplaced": json.dumps(stored)}
+                )
+
             # Link to suggested slides
             suggested_layouts = []
             for slide_info in section.get('suggested_slides', []):
