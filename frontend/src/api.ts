@@ -71,6 +71,7 @@ export interface TargetDraftNode {
     is_unassigned?: boolean; // Flag for "Unassigned / For Review" section
     // Unassigned section only: a suggested home and the reason for each slide still on it
     unplaced?: { slide_id: string; section_id: string | null; section_title: string | null; kind: string; reason: string }[];
+    dismissed?: { slide_id: string; user?: string | null; at?: string | null; section_title?: string | null; reason: string }[];
     section_type?: string; // Template section type (introduction, mandatory_safety, technical, mandatory_assessment)
     suggested_source_ids?: string[];
     rationale?: string;
@@ -270,11 +271,15 @@ export const api = {
         const res = await axios.put(`${API_URL}/draft/node/map`, slideIds, { params: { node_id: nodeId } });
         return res.data;
     },
-    resolveUnplaced: async (nodeId: string, slideId: string, action: 'accept' | 'move' | 'dismiss', targetNodeId?: string) => {
+    resolveUnplaced: async (nodeId: string, slideId: string, action: 'accept' | 'move' | 'dismiss' | 'restore', targetNodeId?: string) => {
         const res = await axios.post(`${API_URL}/draft/unplaced/resolve`, {
             node_id: nodeId, slide_id: slideId, action, target_node_id: targetNodeId ?? null,
         });
         return res.data;
+    },
+    suggestUnplaced: async (nodeId: string) => {
+        const res = await axios.post(`${API_URL}/draft/unplaced/suggest`, { node_id: nodeId });
+        return res.data as { status: string; count: number; by_kind: Record<string, number> };
     },
     getDraftStructure: async (projectId: string) => {
         const res = await axios.get<TargetDraftNode[]>(`${API_URL}/draft/structure/${projectId}`);

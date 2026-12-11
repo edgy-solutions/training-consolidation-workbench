@@ -240,7 +240,8 @@ def harness(monkeypatch):
             return [{"n.id": params["id"]}] if params["id"] in state["owned"] else []
         if "AS on_node" in query:
             return [{"is_unassigned": True, "project_id": PROJECT, "suggestions": state["suggestions"],
-                     "resolved": None, "on_node": 1 if params["sid"] in state["slides_on_u"] else 0}]
+                     "resolved": state.get("resolved"), "edges": state.get("edges", []),
+                     "on_node": 1 if params["sid"] in state["slides_on_u"] else 0}]
         if "t.status AS status" in query:
             node = state["nodes"].get(params["tid"])
             return [{"status": node[0], "is_unassigned": node[1], "project_id": node[2]}] if node else []
@@ -364,3 +365,217 @@ def test_the_scorer_reports_the_suggestions(tmp_path, capsys):
     so.compare(tmp_path / "old.json", tmp_path / "scores.json")
     lines = capsys.readouterr().out.strip().splitlines()
     assert len(lines) == 3 and "unplaced suggested ? ->" in lines[0] and "(fit ? ->" in lines[0]
+
+
+# ------------------------------------------------ step 2 additions: tests ---
+
+from src.services.generator_service import suggest_for_existing_project  # noqa: E402
+from src.workbench.unplaced import (NOT_RECORDED, REMOVED_SUFFIX, dismissed_for_tree,  # noqa: E402
+                                    merge_suggestions, restore_edge)
+
+
+def test_a_placeholder_target_says_the_section_had_no_sources():
+    out = homes(["a"], secs(["X"], placeholder={0}), rows=[row("a", "x")])
+    assert out[0]["kind"] == "teaches"
+    assert out[0]["reason"] == "Teaches “X”, a key concept of this section, a section that had no sources"
+    plain = homes(["a"], secs(["X"]), rows=[row("a", "x")])
+    assert plain[0]["reason"] == "Teaches “X”, a key concept of this section"
+
+
+def found(sid, evidence, concept="V", rank=0):
+    return {sid: {"evidence": evidence, "concept": concept, "rank": rank}}
+
+
+def test_search_sits_between_teaches_and_weak_search_and_picks_the_best_section():
+    sections = secs(["V"], ["P"], ["Q"])
+    below = {2: {"a": {"evidence": 0.3, "concept": "Q", "rank": 4}}}
+    fbs = {0: found("a", 0.5), 1: found("a", 0.9, "P", 1)}
+    unplaced = [{"slide_id": "a"}]
+    assert suggest_homes(unplaced, sections, below, [], {"a": "t"})[0]["kind"] == "weak_search"
+    out = suggest_homes(unplaced, sections, below, [], {"a": "t"}, found_by_section=fbs)
+    assert (out[0]["kind"], out[0]["section_index"]) == ("search", 1)
+    assert out[0]["reason"] == "This section's search for “P” found it at rank 2"
+    out = suggest_homes(unplaced, sections, below, [row("a", "q")], {"a": "t"}, found_by_section=fbs)
+    assert (out[0]["kind"], out[0]["section_index"]) == ("teaches", 2)
+    tie = suggest_homes(unplaced, sections, {}, [], {"a": "t"},
+                        found_by_section={0: found("a", 0.5), 1: found("a", 0.5)})
+    assert tie[0]["section_index"] == 0
+
+
+class ExistingReader:
+    def __init__(self):
+        self.calls = []
+
+    def search(self, concept, course_ids, limit):
+        self.calls.append(("search", concept, course_ids))
+        return {"valves": ["s2", "s1"], "pumps": ["x1", "x2", "x3", "x4", "s3"], "gauges": ["s4"]}.get(concept, [])
+
+    def slides_teaching(self, names):
+        self.calls.append(("slides_teaching", list(names)))
+        return [row("s4", "Gauges")]
+
+    def __getattr__(self, name):
+        raise AssertionError(f"the reader was asked for {name}")
+
+
+def test_suggest_for_existing_uses_search_and_teaches_only_and_keeps_order_and_ids():
+    reader = ExistingReader()
+    sections = [{"id": "t1", "title": "A", "key_concepts": ["valves"], "is_placeholder": False},
+                {"id": "t2", "title": "B", "key_concepts": ["pumps"], "is_placeholder": False},
+                {"id": "t3", "title": "C", "key_concepts": ["gauges"], "is_placeholder": False},
+                {"id": "t4", "title": "D", "key_concepts": ["ghost"], "is_placeholder": True}]
+    ids = ["s3", "s1", "s4", "s9"]
+    text = {"s3": "t", "s1": "t", "s4": "t", "s9": ""}
+    out = suggest_for_existing_project(reader, sections, ids, ["c1"], text)
+    assert [o["slide_id"] for o in out] == ids
+    by = {o["slide_id"]: o for o in out}
+    assert (by["s1"]["kind"], by["s1"]["section_id"]) == ("search", "t1")      # rank 1 in A
+    assert (by["s3"]["kind"], by["s3"]["section_id"]) == ("weak_search", "t2")  # rank 5 alone
+    assert (by["s4"]["kind"], by["s4"]["section_id"]) == ("teaches", "t3")      # teaches beats its search hit
+    assert (by["s9"]["kind"], by["s9"]["section_id"]) == ("no_text", None)
+    assert not any(c[0] == "search" and c[1] == "ghost" for c in reader.calls)  # a placeholder is not searched
+    assert {c[0] for c in reader.calls} <= {"search", "slides_teaching"}
+
+
+def test_suggest_for_existing_needs_the_reader():
+    svc = GeneratorService.__new__(GeneratorService)
+    svc.reader = None
+    with pytest.raises(RuntimeError, match="needs the source reader"):
+        svc.suggest_for_existing([], ["a"], [], {})
+
+
+def log(*entries):
+    return json.dumps(list(entries))
+
+
+def test_restore_edge_round_trips_and_defaults_old_entries():
+    d = {"slide_id": "a", "action": "dismiss"}
+    assert restore_edge(log({**d, "edge": "DERIVED_FROM"}), "a") == "DERIVED_FROM"
+    assert restore_edge(log({**d, "edge": "SUGGESTED_SOURCE"}), "a") == "SUGGESTED_SOURCE"
+    assert restore_edge(log(d), "a") == "SUGGESTED_SOURCE"
+    assert restore_edge(log({"slide_id": None, "action": "suggest"}, d), "a") == "SUGGESTED_SOURCE"
+
+
+@pytest.mark.parametrize("last", ["accept", "move", "restore"])
+def test_restore_edge_is_none_unless_the_last_entry_is_a_dismissal(last):
+    entries = [{"slide_id": "a", "action": "dismiss"}, {"slide_id": "a", "action": last}]
+    assert restore_edge(log(*entries), "a") is None
+    assert restore_edge(None, "a") is None
+    assert restore_edge(log({"slide_id": "b", "action": "dismiss"}), "a") is None
+
+
+def test_dismissed_for_tree():
+    sugg = json.dumps([{"slide_id": "a", "section_id": "t1", "kind": "teaches", "reason": "ra"},
+                       {"slide_id": "b", "section_id": "gone", "kind": "teaches", "reason": "rb"}])
+    entries = log(
+        {"slide_id": "a", "action": "dismiss", "user": "u", "at": "2026-01-01T00:00:00"},
+        {"slide_id": "b", "action": "dismiss", "user": "u", "at": "2026-01-03T00:00:00"},
+        {"slide_id": "c", "action": "dismiss", "user": "u", "at": "2026-01-02T00:00:00"},
+        {"slide_id": "d", "action": "dismiss", "at": "2026-01-04T00:00:00"},
+        {"slide_id": "d", "action": "restore", "at": "2026-01-05T00:00:00"},
+        {"slide_id": "e", "action": "dismiss", "at": "2026-01-06T00:00:00"},
+        {"slide_id": None, "action": "suggest", "at": "2026-01-07T00:00:00"})
+    out = dismissed_for_tree(entries, sugg, ["e"], {"t1": "Valves"})
+    assert [d.slide_id for d in out] == ["b", "c", "a"]          # newest first; restored and on-node absent
+    by = {d.slide_id: d for d in out}
+    assert (by["a"].section_title, by["a"].reason) == ("Valves", "ra")
+    assert by["b"].section_title is None and by["b"].reason == "rb" + REMOVED_SUFFIX
+    assert by["c"].reason == NOT_RECORDED and by["c"].section_title is None
+    assert dismissed_for_tree("bad json", sugg, [], {}) == []
+
+
+def test_merge_suggestions_keeps_old_entries_only_for_slides_off_the_node():
+    old = json.dumps([{"slide_id": "on", "kind": "none", "reason": "o"},
+                      {"slide_id": "dismissed", "kind": "teaches", "reason": "d", "section_id": "t1"},
+                      {"slide_id": "again", "kind": "none", "reason": "old"}])
+    new = [{"slide_id": "on", "section_id": None, "kind": "none", "reason": "n"},
+           {"slide_id": "again", "section_id": "t2", "kind": "search", "reason": "new"}]
+    out = merge_suggestions(old, new, ["on", "again"])
+    assert [d["slide_id"] for d in out] == ["on", "again", "dismissed"]
+    assert out[0]["reason"] == "n" and out[1]["reason"] == "new"
+    assert merge_suggestions("junk", new, ["on"]) == new
+
+
+# --- routes: restore, dismiss edge, suggest ---
+
+@pytest.mark.parametrize("edge,marker", [("DERIVED_FROM", "MERGE (n)-[:DERIVED_FROM]->(s)"),
+                                         ("SUGGESTED_SOURCE", "MERGE (n)-[:SUGGESTED_SOURCE]->(s)")])
+def test_restore_relinks_a_dismissed_slide_by_its_recorded_edge(harness, edge, marker):
+    client, state = harness
+    state["slides_on_u"] = []
+    state["resolved"] = log({"slide_id": "s2", "action": "dismiss", "edge": edge})
+    r = resolve(client, slide_id="s2", action="restore")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok", "action": "restore", "slide_id": "s2", "target_node_id": None}
+    q, p = state["calls"][-1]
+    assert marker in q and "DELETE" not in q
+    last = json.loads(p["resolved"])[-1]
+    assert last["action"] == "restore" and last["slide_id"] == "s2" and last["target_node_id"] is None
+    assert len(json.loads(p["resolved"])) == 2  # nothing deleted from the log
+
+
+def test_restore_conflicts(harness):
+    client, state = harness
+    state["slides_on_u"] = []
+    state["resolved"] = log({"slide_id": "s2", "action": "accept"})
+    r = resolve(client, slide_id="s2", action="restore")
+    assert r.status_code == 409 and r.json()["detail"] == "Only a dismissed slide can be restored"
+    state["slides_on_u"] = ["s2"]
+    state["resolved"] = log({"slide_id": "s2", "action": "dismiss"})
+    r = resolve(client, slide_id="s2", action="restore")
+    assert r.status_code == 409 and r.json()["detail"] == "That slide is already on this unassigned section"
+    assert not writes(state)
+
+
+def test_dismiss_records_which_edge_the_slide_was_on(harness):
+    client, state = harness
+    for edges, want in [(["DERIVED_FROM"], "DERIVED_FROM"), (["SUGGESTED_SOURCE"], "SUGGESTED_SOURCE")]:
+        state["edges"] = edges
+        assert resolve(client, slide_id="s1", action="dismiss").status_code == 200
+        assert json.loads(state["calls"][-1][1]["resolved"])[-1]["edge"] == want
+    assert resolve(client, slide_id="s1", action="move", target_node_id="t1").status_code == 200
+    assert "edge" not in json.loads(state["calls"][-1][1]["resolved"])[-1]
+
+
+def test_suggest_route_stores_merged_suggestions_and_logs_the_run(harness, monkeypatch):
+    client, state = harness
+    from src.workbench import main as m
+    base = m.neo4j_client.execute_query
+    sections = [{"id": "t1", "title": "A", "key_concepts": ["valves"], "is_placeholder": False, "order": 1}]
+
+    def eq(query, params=None):
+        params = params or {}
+        if "AS suggested_ids" in query:
+            state["calls"].append((query, params))
+            return [{"is_unassigned": True, "project_id": PROJECT, "deck_ids": ["deckA"],
+                     "suggestions": json.dumps([{"slide_id": "gone", "section_id": "t1", "kind": "none",
+                                                 "reason": "old"}]),
+                     "resolved": None, "suggested_order": ["s1"], "source_ids": [], "source_order": None,
+                     "suggested_ids": ["s1"]}]
+        if "RETURN DISTINCT n.id AS id" in query:
+            return sections
+        if "RETURN s.id AS id, s.text" in query:
+            return [{"id": "s1", "text": "valves"}]
+        return base(query, params)
+
+    monkeypatch.setattr(m.neo4j_client, "execute_query", eq, raising=False)
+    monkeypatch.setattr(m, "get_source_reader", lambda: ExistingReader())
+    r = client.post("/draft/unplaced/suggest", json={"node_id": "u"})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"status": "ok", "count": 1, "by_kind": {"search": 1}}
+    q, p = next((q, p) for q, p in reversed(state["calls"]) if "unplaced_suggestions = $stored" in q)
+    stored = json.loads(p["stored"])
+    assert [d["slide_id"] for d in stored] == ["s1", "gone"] and stored[0]["section_id"] == "t1"
+    logged = json.loads(p["resolved"])[-1]
+    assert logged["action"] == "suggest" and logged["slide_id"] is None and logged["count"] == 1
+
+
+def test_suggest_route_needs_the_reader(harness, monkeypatch):
+    client, state = harness
+    from src.workbench import main as m
+    base = m.neo4j_client.execute_query
+    monkeypatch.setattr(m, "get_source_reader", lambda: None)
+    monkeypatch.setattr(m.neo4j_client, "execute_query",
+                        lambda q, p=None: [{"is_unassigned": True, "project_id": PROJECT}] if "AS suggested_ids" in q
+                        else base(q, p), raising=False)
+    assert client.post("/draft/unplaced/suggest", json={"node_id": "u"}).status_code == 503
