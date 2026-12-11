@@ -28,6 +28,15 @@ class UnplacedSlide(BaseModel):
     reason: str
 
 
+class DismissedSlide(BaseModel):
+    """A slide the user dismissed from the unassigned section, kept so the dismissal can be undone"""
+    slide_id: str
+    user: Optional[str] = None
+    at: Optional[str] = None
+    section_title: Optional[str] = None
+    reason: str
+
+
 class TargetDraftNode(BaseModel):
     id: str             # UUID
     title: str
@@ -48,6 +57,7 @@ class TargetDraftNode(BaseModel):
     slides_synthesized: Optional[int] = None  # slides the last synthesis was sent
     slides_left_out: int = 0  # slides the last synthesis was not sent (last in the section's order); they stay in the section
     unplaced: List[UnplacedSlide] = []  # unassigned section only: a suggested home and reason per slide still on it
+    dismissed: List[DismissedSlide] = []  # unassigned section only: slides dismissed from it, newest first
     split_candidate: bool = False  # more slides than one synthesis call is sent (WB_SYNTHESIS_SLIDE_CAP)
     
     # Layout Control

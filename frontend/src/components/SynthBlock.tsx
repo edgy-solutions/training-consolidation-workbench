@@ -291,7 +291,7 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
     const isPlaceholder = node.is_placeholder || node.rationale === "NO_SOURCE_DATA";
     const isSuggestion = node.is_suggestion && !isPlaceholder && !isUnassigned;
 
-    const resolveUnplaced = async (slideId: string, action: 'accept' | 'move' | 'dismiss', targetId?: string) => {
+    const resolveUnplaced = async (slideId: string, action: 'accept' | 'move' | 'dismiss' | 'restore', targetId?: string) => {
         try {
             await api.resolveUnplaced(node.id, slideId, action, targetId);
             onRefresh();
@@ -300,6 +300,21 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
             alert("Failed to update this slide");
             onRefresh();
         }
+    };
+
+    const [suggesting, setSuggesting] = useState(false);
+    const [showDismissed, setShowDismissed] = useState(false);
+
+    const suggestHomes = async () => {
+        setSuggesting(true);
+        try {
+            await api.suggestUnplaced(node.id);
+        } catch (e) {
+            console.error("Failed to suggest homes", e);
+            alert("Failed to suggest homes");
+        }
+        setSuggesting(false);
+        onRefresh();
     };
 
     const dismissAllUnplaced = async () => {
@@ -648,6 +663,15 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
                             <div className="flex-1 flex flex-col p-3 min-h-0">
                                 <div className="flex items-center justify-between mb-2">
                                     <p className="font-medium text-sm text-slate-600">Review Unassigned Slides</p>
+                                    <div className="flex items-center gap-2">
+                                    <button
+                                        onClick={suggestHomes}
+                                        disabled={suggesting || items.length === 0}
+                                        title="Suggest a section for each slide from the outline as it is now. No AI call; your edits are kept."
+                                        className="px-3 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-40 rounded-md shadow-sm transition-colors"
+                                    >
+                                        {suggesting ? 'Suggesting…' : 'Suggest homes'}
+                                    </button>
                                     <button
                                         onClick={dismissAllUnplaced}
                                         disabled={items.length === 0}
@@ -656,6 +680,7 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
                                         <X size={12} />
                                         Dismiss all
                                     </button>
+                                    </div>
                                 </div>
                                 <div className="flex-1 overflow-y-auto max-h-96 space-y-2 pr-1">
                                     {(node.unplaced ?? []).map(entry => (
@@ -706,6 +731,43 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
                                         <p className="text-xs text-slate-400 text-center py-4">Nothing left to review.</p>
                                     )}
                                 </div>
+                                {(node.dismissed ?? []).length > 0 && (
+                                    <div className="mt-2 border-t border-slate-200 pt-2">
+                                        <button
+                                            onClick={() => setShowDismissed(v => !v)}
+                                            className="text-xs font-medium text-slate-600 hover:text-slate-800"
+                                        >
+                                            {showDismissed ? '▾' : '▸'} Dismissed ({(node.dismissed ?? []).length})
+                                        </button>
+                                        {showDismissed && (
+                                            <div className="mt-1 space-y-1 max-h-48 overflow-y-auto pr-1">
+                                                {(node.dismissed ?? []).map(entry => (
+                                                    <div key={entry.slide_id} className="flex gap-2 p-1.5 bg-slate-50 border border-slate-200 rounded-md items-center">
+                                                        <div className="w-12 h-8 bg-slate-100 rounded overflow-hidden flex-shrink-0 border border-slate-200">
+                                                            {thumbnails[entry.slide_id] ? (
+                                                                <img src={assetSrc(thumbnails[entry.slide_id])} alt="Thumbnail" className="w-full h-full object-cover" />
+                                                            ) : (
+                                                                <div className="w-full h-full flex items-center justify-center text-[8px] text-slate-400">No Img</div>
+                                                            )}
+                                                        </div>
+                                                        <div className="flex-1 min-w-0">
+                                                            <p className="text-xs font-medium text-slate-700 truncate">
+                                                                {entry.section_title ?? 'No suggestion'}
+                                                            </p>
+                                                            <p className="text-[10px] text-slate-500">{entry.reason}</p>
+                                                        </div>
+                                                        <button
+                                                            onClick={() => resolveUnplaced(entry.slide_id, 'restore')}
+                                                            className="px-2 py-0.5 text-[10px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded"
+                                                        >
+                                                            Undo
+                                                        </button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                         ) : isPlaceholder && items.length === 0 && !node.content_markdown ? (
                             <div className="flex-1 flex flex-col items-center justify-center text-center p-6 bg-slate-50 rounded-lg border border-slate-200 border-dashed">

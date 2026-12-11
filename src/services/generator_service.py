@@ -96,10 +96,13 @@ def _norm_concept(name) -> str:
 
 
 def suggest_homes(unplaced: List[Dict], sections: List[Dict], below_floor_by_section: Dict,
-                  teaching_rows: List[Dict], slide_text: Dict) -> List[Dict]:
+                  teaching_rows: List[Dict], slide_text: Dict,
+                  found_by_section: Optional[Dict] = None) -> List[Dict]:
     """A suggested home and a reason for each unplaced slide, in the unplaced list's order. Rules, first wins:
-    teaches (the slide teaches key concepts of an eligible section), weak_search (a section's search found it
-    below the floor), then no suggestion (no_text, none). Eligible sections are all but the unassigned one."""
+    teaches (the slide teaches key concepts of an eligible section), search (a section's search found it now;
+    only when `found_by_section` is given, i.e. for an existing project), weak_search (a section's search found
+    it below the floor), then no suggestion (no_text, none). Eligible sections are all but the unassigned one.
+    A section with no sources (a placeholder) says so at the end of the reason."""
     eligible = [i for i, sec in enumerate(sections) if not sec.get('is_unassigned')]
     sec_concepts = {}  # section index -> {normalised concept: concept as the section lists it}
     for i in eligible:
@@ -113,6 +116,9 @@ def suggest_homes(unplaced: List[Dict], sections: List[Dict], below_floor_by_sec
         sal = float(row.get('salience') or 0)
         d = taught.setdefault(row.get('slide_id'), {})
         d[key] = max(d.get(key, 0.0), sal)
+
+    def no_sources(i: int) -> str:
+        return ", a section that had no sources" if sections[i].get('is_placeholder') else ""
 
     out = []
     for sl in unplaced:
@@ -129,9 +135,23 @@ def suggest_homes(unplaced: List[Dict], sections: List[Dict], below_floor_by_sec
                 best = (score, i, sec_concepts[i][top])
         if best is not None:
             entry.update(section_index=best[1], kind='teaches',
-                         reason=f"Teaches \u201c{best[2]}\u201d, a key concept of this section")
+                         reason=f"Teaches \u201c{best[2]}\u201d, a key concept of this section"
+                                f"{no_sources(best[1])}")
             out.append(entry)
             continue
+        if found_by_section:
+            hit = None  # ((evidence, -index), index, info)
+            for i in eligible:
+                info = (found_by_section.get(i) or {}).get(sid)
+                if info and (hit is None or (info['evidence'], -i) > hit[0]):
+                    hit = ((info['evidence'], -i), i, info)
+            if hit is not None:
+                info = hit[2]
+                entry.update(section_index=hit[1], kind='search',
+                             reason=f"This section's search for \u201c{info['concept']}\u201d found it at rank "
+                                    f"{int(info['rank']) + 1}{no_sources(hit[1])}")
+                out.append(entry)
+                continue
         weak = None  # ((evidence, -index), index, info)
         for i in eligible:
             info = (below_floor_by_section.get(i) or {}).get(sid)
@@ -141,7 +161,7 @@ def suggest_homes(unplaced: List[Dict], sections: List[Dict], below_floor_by_sec
             info = weak[2]
             entry.update(section_index=weak[1], kind='weak_search',
                          reason=f"This section's search for \u201c{info['concept']}\u201d found it at rank "
-                                f"{int(info['rank']) + 1}, below the bar for placing it")
+                                f"{int(info['rank']) + 1}, below the bar for placing it{no_sources(weak[1])}")
         elif not (slide_text.get(sid) or '').strip():
             entry.update(kind='no_text', reason="The slide has no text")
         else:
@@ -350,6 +370,33 @@ class GeneratorService:
             print(f"Teaches lookup failed: {e}")
             return []
         return [r for r in rows if r.get('slide_id') in unplaced_ids]
+
+    def suggest_for_existing(self, sections: List[Dict], unplaced_ids: List[str], course_ids: List[str],
+                             slide_text: Dict[str, str]) -> List[Dict]:
+        """Suggested homes for slides parked on an existing project's unassigned section, from the outline as it
+        is now: the reader's BM25 search and graph teaches lookup, no model. `sections` are the project's other
+        sections, `{id, title, key_concepts, is_placeholder}` in tree order. Returns the stored shape."""
+        if getattr(self, 'reader', None) is None:
+            raise RuntimeError("needs the source reader")
+        wanted = set(unplaced_ids)
+        below_floor_by_section, found_by_section = {}, {}
+        for i, sec in enumerate(sections):
+            concepts = clean_concepts(sec.get('key_concepts'))
+            if sec.get('is_placeholder') or not concepts:
+                continue
+            below_floor = {}
+            kept = self._find_matching_slides_via_reader(concepts, course_ids, below_floor=below_floor)
+            below_floor_by_section[i] = below_floor
+            found_by_section[i] = {sl['slide_id']: {'evidence': sl['evidence'], 'concept': sl['match_reason'],
+                                                    'rank': sl.get('best_rank', 0)}
+                                   for sl in kept if sl['slide_id'] in wanted}
+        teaching_rows = self._teaching_rows(sections, wanted)
+        suggestions = suggest_homes([{'slide_id': sid} for sid in unplaced_ids], sections, below_floor_by_section,
+                                    teaching_rows, slide_text, found_by_section=found_by_section)
+        return [{'slide_id': u['slide_id'],
+                 'section_id': (sections[u['section_index']].get('id')
+                                if u.get('section_index') is not None else None),
+                 'kind': u['kind'], 'reason': u['reason']} for u in suggestions]
 
     def _fetch_all_slides_for_courses(self, course_ids: List[str]) -> List[Dict]:
         """Fetch all slides for the given list of course IDs"""
@@ -760,3 +807,12 @@ class GeneratorService:
     def close(self):
         """Close database connections"""
         self.neo4j_client.close()
+
+
+def suggest_for_existing_project(reader, sections: List[Dict], unplaced_ids: List[str], course_ids: List[str],
+                                 slide_text: Dict[str, str]) -> List[Dict]:
+    """GeneratorService.suggest_for_existing without constructing the service, which opens the graph, vector
+    and model clients; only the reader is used."""
+    svc = GeneratorService.__new__(GeneratorService)
+    svc.reader = reader
+    return svc.suggest_for_existing(sections, unplaced_ids, course_ids, slide_text)
