@@ -1,0 +1,132 @@
+// Proves each end-to-end test can fail. For every check: break one behaviour in the app's source,
+// build that broken source into a scratch folder, run the one test against it, and expect the
+// test to FAIL. The source file is put back before the test runs, and again on any exit.
+//
+//   node e2e/break-checks.mjs            every check
+//   node e2e/break-checks.mjs U2 R1      only these
+//
+// Exit code 0 means every test caught its break. Nothing here is part of the shipped bundle.
+import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const OUT = 'node_modules/.e2e/broken-dist';
+const SYNTH = 'src/components/SynthBlock.tsx';
+const STAGING = 'src/components/StagingArea.tsx';
+const CANVAS = 'src/components/ConsolidationCanvas.tsx';
+
+const CHECKS = [
+    { id: 'G1', what: 'swap the two counts in the notice', file: STAGING,
+      find: 'Outline ready: ${r.section_count} sections. ${r.unassigned_count} source',
+      replace: 'Outline ready: ${r.unassigned_count} sections. ${r.section_count} source' },
+    { id: 'G2', what: 'ignore a FAILURE status', file: STAGING,
+      find: "} else if (j.status === 'FAILURE') {", replace: "} else if (j.status === 'NEVER') {" },
+    { id: 'G3', what: 'keep polling on LOST', file: STAGING,
+      find: "} else if (j.status === 'LOST') {", replace: "} else if (j.status === 'NEVER') {" },
+    { id: 'G4', what: "drop one slide when drawing a section's list", file: SYNTH,
+      find: '{items.map(refId => (', replace: '{items.slice(1).map(refId => (' },
+    { id: 'O1', what: 'sort sub-sections in reverse', file: CANVAS,
+      find: 'children.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));',
+      replace: 'children.sort((a, b) => (b.order ?? 0) - (a.order ?? 0));' },
+    { id: 'O2', what: 'hide the "Also relevant" list when it has entries', file: SYNTH,
+      find: '{open && (', replace: '{open && shown.length === 0 && (' },
+    { id: 'O3', what: 'stop saving the open project', file: 'src/store.ts',
+      find: 'projectId: state.projectId', replace: 'projectId: null' },
+    { id: 'U1', what: 'enable Accept always', file: SYNTH,
+      find: 'disabled={!entry.section_id}', replace: 'disabled={false}' },
+    { id: 'U2', what: 'send "dismiss" from the Accept button', file: SYNTH,
+      find: "resolveUnplaced(entry.slide_id, 'accept')", replace: "resolveUnplaced(entry.slide_id, 'dismiss')" },
+    { id: 'U3', what: 'send the suggested section, not the chosen one', file: SYNTH,
+      find: "resolveUnplaced(entry.slide_id, 'move', e.target.value)",
+      replace: "resolveUnplaced(entry.slide_id, 'move', entry.section_id ?? e.target.value)" },
+    { id: 'U4', what: 'offer the unassigned section as a move target', file: CANVAS,
+      find: '.filter(n => !n.is_unassigned && !n.title.includes("Unassigned / For Review"))', replace: '.filter(() => true)' },
+    { id: 'U5', what: "don't draw the Dismissed list", file: SYNTH,
+      find: '{(node.dismissed ?? []).length > 0 && (', replace: '{false && (' },
+    { id: 'U6', what: 'send "dismiss" from Undo', file: SYNTH,
+      find: "resolveUnplaced(entry.slide_id, 'restore')", replace: "resolveUnplaced(entry.slide_id, 'dismiss')" },
+    { id: 'U7', what: 'change the page without sending the request', file: SYNTH,
+      find: 'await api.resolveUnplaced(node.id, slideId, action, targetId);\n            onRefresh();',
+      replace: 'const to = targetId ?? (node.unplaced ?? []).find(u => u.slide_id === slideId)?.section_id;\n'
+          + '            useAppStore.setState(s => ({ structure: s.structure.map(n => n.id === node.id\n'
+          + '                ? { ...n, source_refs: n.source_refs.filter(x => x !== slideId), unplaced: (n.unplaced ?? []).filter(u => u.slide_id !== slideId) }\n'
+          + '                : n.id === to ? { ...n, source_refs: [...n.source_refs, slideId] } : n) }));' },
+    { id: 'U8', what: "don't announce a refused action", file: SYNTH,
+      find: 'alert("Failed to update this slide");', replace: '' },
+    { id: 'U9', what: 'remove the disabled rule on "Suggest homes"', file: SYNTH,
+      find: 'disabled={suggesting || items.length === 0}', replace: 'disabled={suggesting}' },
+    { id: 'U10', what: 'stop "Dismiss all" after the first slide', file: SYNTH,
+      find: "await api.resolveUnplaced(node.id, slideId, 'dismiss');", replace: "await api.resolveUnplaced(node.id, slideId, 'dismiss'); break;" },
+    { id: 'S1', what: "don't re-read after suggesting", file: SYNTH,
+      find: '        setSuggesting(false);\n        onRefresh();', replace: '        setSuggesting(false);' },
+    { id: 'S2', what: 'make suggesting also take every slide off the list', file: SYNTH,
+      find: 'await api.suggestUnplaced(node.id);',
+      replace: "await api.suggestUnplaced(node.id); for (const s of items) await api.resolveUnplaced(node.id, s, 'dismiss');" },
+    { id: 'S3', what: 'make one Accept accept every suggestion', file: SYNTH,
+      find: "onClick={() => resolveUnplaced(entry.slide_id, 'accept')}",
+      replace: "onClick={() => { for (const u of node.unplaced ?? []) resolveUnplaced(u.slide_id, 'accept'); }}" },
+    { id: 'S4', what: 'add a synthesis call to "Suggest homes"', file: SYNTH,
+      find: 'await api.suggestUnplaced(node.id);',
+      replace: "await api.suggestUnplaced(node.id); api.triggerSynthesis(node.id, 'x').catch(() => {});" },
+    { id: 'S5', what: "don't clear the waiting state", file: SYNTH,
+      find: '        }\n        setSuggesting(false);', replace: '        }' },
+    { id: 'R1', what: 'save the old order', file: SYNTH,
+      find: 'api.mapSlideToNode(node.id, newItems).then(onRefresh, (e) => {', replace: 'api.mapSlideToNode(node.id, items).then(onRefresh, (e) => {' },
+    { id: 'R2', what: 'reorder on the page without sending', file: SYNTH,
+      find: 'api.mapSlideToNode(node.id, newItems).then(onRefresh, (e) => {', replace: 'Promise.resolve().then(() => {}, (e) => {' },
+    { id: 'R3', what: "don't re-read after a refused reorder", file: SYNTH,
+      find: 'console.error("Failed to reorder slides", e);\n                onRefresh(); // Revert', replace: 'console.error("Failed to reorder slides", e);' },
+    { id: 'H1', what: 're-read only the target section after a placement', file: 'src/store.ts',
+      find: 'get().fetchStructure(); // Refresh to see the new link',
+      replace: 'set({ structure: get().structure.map(n => n.id === nodeId ? { ...n, source_refs: ids } : n) });' },
+    { id: 'H2', what: 'remove the uniqueness step', file: 'src/App.tsx',
+      find: 'Array.from(new Set([...currentSlides, slide.id]))', replace: '[...currentSlides, slide.id]' },
+    { id: 'C1', what: 'hard-code 16 as the number sent', file: SYNTH,
+      find: 'from {node.slides_synthesized} slides', replace: 'from 16 slides' },
+    { id: 'C2', what: 'always show the "left out" line', file: SYNTH,
+      find: '{!!node.slides_left_out && (', replace: '{true && (' },
+    { id: 'C3', what: 'show "Split candidate" on every section', file: SYNTH,
+      find: '{node.split_candidate && (', replace: '{true && (' },
+];
+
+const only = process.argv.slice(2);
+const todo = only.length ? CHECKS.filter(c => only.includes(c.id)) : CHECKS;
+const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: root, env: { ...process.env, ...env }, encoding: 'utf8' });
+
+let restore = () => {};
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { restore(); process.exit(130); });
+
+const results = [];
+for (const c of todo) {
+    const file = path.join(root, c.file);
+    const original = readFileSync(file, 'utf8');
+    const hits = original.split(c.find).length - 1;
+    if (hits !== 1) {
+        results.push({ ...c, outcome: `NOT RUN: the text to change occurs ${hits} times in ${c.file}` });
+        continue;
+    }
+    restore = () => writeFileSync(file, original);
+    let build;
+    try {
+        writeFileSync(file, original.replace(c.find, c.replace));
+        build = run('npx', ['vite', 'build', '--outDir', OUT, '--emptyOutDir', '--logLevel', 'error']);
+    } finally {
+        restore();
+        restore = () => {};
+    }
+    if (build.status !== 0) {
+        results.push({ ...c, outcome: 'NOT RUN: the broken source did not build' });
+        continue;
+    }
+    const t = run('npx', ['playwright', 'test', '-g', `${c.id}:`, '--reporter=line'], { E2E_DIST: OUT });
+    const ran = /\b1 (passed|failed)/.test(t.stdout);
+    results.push({ ...c, outcome: !ran ? 'NOT RUN: the test did not run' : t.status === 0 ? 'MISSED: the test still passed' : 'caught' });
+    console.log(`${c.id.padEnd(4)} ${results.at(-1).outcome.padEnd(8)} ${c.what}`);
+}
+
+const bad = results.filter(r => r.outcome !== 'caught');
+console.log(`\n${results.length - bad.length} of ${results.length} breaks caught.`);
+for (const r of bad) console.log(`  ${r.id}: ${r.outcome}`);
+process.exit(bad.length ? 1 : 0);
