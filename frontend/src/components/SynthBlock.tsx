@@ -152,6 +152,14 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
 
     const [instruction, setInstruction] = useState("");
     const [synthesizing, setSynthesizing] = useState(false);
+    const [synthError, setSynthError] = useState<string | null>(null);
+    // One synthesis wait at a time; a new run or unmounting ends the old one's polling.
+    const synthRun = useRef(0);
+    const synthTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    useEffect(() => () => {
+        synthRun.current += 1;
+        if (synthTimer.current) clearTimeout(synthTimer.current);
+    }, []);
     const [expanded, setExpanded] = useState(true);
     const setActiveSlideId = useAppStore(state => state.setActiveSlideId);
 
@@ -258,21 +266,49 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
     };
 
     const handleSynthesize = async () => {
+        const run = ++synthRun.current;
         setSynthesizing(true);
+        setSynthError(null);
+        const finish = (problem: string | null) => {
+            if (synthRun.current !== run) return;
+            synthTimer.current = null;
+            setSynthesizing(false);
+            setSynthError(problem);
+            onRefresh();
+        };
         try {
             await api.triggerSynthesis(node.id, instruction || "Professional standard");
-            // Poll
-            const poll = setInterval(async () => {
-                const status = await api.getSynthesisPreview(node.id);
-                if (status.status === 'complete' || status.content) {
-                    setSynthesizing(false);
-                    clearInterval(poll);
-                    onRefresh();
-                }
-            }, 2000);
         } catch (e) {
-            setSynthesizing(false);
+            const { detail } = httpError(e);
+            finish(`Synthesis could not start: ${typeof detail === 'string' ? detail : 'the server did not accept the request.'}`);
+            return;
         }
+        // The trigger marks the section 'drafting' before it answers, so wait until it is no longer drafting.
+        // Waiting for text instead stops at once on a section that still has its old text.
+        let misses = 0;
+        const poll = async () => {
+            if (synthRun.current !== run) return;
+            try {
+                const result = await api.getSynthesisPreview(node.id);
+                misses = 0;
+                if (result.status === 'error') {
+                    finish(`Synthesis failed: ${result.error || 'the server gave no reason.'}`);
+                    return;
+                }
+                if (result.status !== 'drafting') {
+                    finish(null);
+                    return;
+                }
+            } catch {
+                misses += 1;
+                if (misses >= 3) {
+                    finish('Synthesis status could not be read. Reload the page to see whether it finished.');
+                    return;
+                }
+            }
+            if (synthRun.current === run) synthTimer.current = setTimeout(poll, 2000);
+        };
+        synthTimer.current = setTimeout(poll, 2000);
     };
 
     const handleAccept = async () => {
@@ -879,6 +915,9 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
                                             )}
                                         </button>
                                     </div>
+                                    {synthError && (
+                                        <div role="alert" className="mt-2 text-xs text-red-600 break-words">{synthError}</div>
+                                    )}
                                 </div>
                             </>
                         )}
