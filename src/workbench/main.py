@@ -1734,7 +1734,7 @@ def get_synthesis_preview(node_id: str, current_user: User = Depends(get_current
     if not results:
         raise HTTPException(status_code=404, detail="Node not found")
 
-    return {"content": results[0]["content"], "status": results[0]["status"], "error": results[0]["error"]}
+    return {"content": results[0]["content"], "status": results[0]["status"], "error": results[0].get("error")}
 
 # --- F. Curriculum Generator ---
 
