@@ -16,6 +16,7 @@ const OUT = 'node_modules/.e2e/broken-dist';
 const SYNTH = 'src/components/SynthBlock.tsx';
 const STAGING = 'src/components/StagingArea.tsx';
 const CANVAS = 'src/components/ConsolidationCanvas.tsx';
+const EDITOR = 'src/components/MarkdownEditor.tsx';
 
 const CHECKS = [
     { id: 'G1', what: 'swap the two counts in the notice', file: STAGING,
@@ -89,6 +90,19 @@ const CHECKS = [
       find: '{!!node.slides_left_out && (', replace: '{true && (' },
     { id: 'C3', what: 'show "Split candidate" on every section', file: SYNTH,
       find: '{node.split_candidate && (', replace: '{true && (' },
+    { id: 'C4', what: 'treat a failed synthesis as finished', file: SYNTH,
+      find: "if (result.status === 'error') {", replace: "if (result.status === 'never') {" },
+    { id: 'C5', what: 'stop waiting as soon as the section has text', file: SYNTH,
+      find: "if (result.status !== 'drafting') {", replace: "if (result.status !== 'drafting' || result.content) {" },
+    { id: 'C5', what: 'load the resolved copy of the old text when new text arrives', file: EDITOR,
+      find: 'if (resolvedContent === null || resolvedFor !== content) {', replace: 'if (resolvedContent === null) {' },
+    { id: 'C6', what: 'leave the table block out of the editor', file: EDITOR,
+      find: '            MarkdownTable,\n', replace: '' },
+    { id: 'N1', what: 'let loading text count as an edit', file: EDITOR,
+      find: 'editor.commands.setContent(newHtml, { emitUpdate: false });', replace: 'editor.commands.setContent(newHtml);' },
+    { id: 'N2', what: 'write a table block back as nothing', file: EDITOR,
+      find: "filter: node => node.nodeName === 'DIV' && tableMarkdownOf(node as HTMLElement) !== null,",
+      replace: 'filter: () => false,' },
 ];
 
 const only = process.argv.slice(2);

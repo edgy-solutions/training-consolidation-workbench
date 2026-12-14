@@ -23,6 +23,7 @@ export interface FakeNode {
     slides_left_out?: number;
     split_candidate?: boolean;
     content_markdown?: string;
+    synthesis_error?: string | null; // why the last synthesis failed, as the server keeps it
     is_unassigned?: boolean;
     unplaced?: Unplaced[];
     dismissed?: Dismissed[];
@@ -36,7 +37,7 @@ interface Planned { status: number; detail?: string; delayMs?: number }
 
 export type SynthesisPlan =
     | { ends: 'complete'; polls: number; text: string }
-    | { ends: 'error'; polls: number }
+    | { ends: 'error'; polls: number; reason?: string }
     | { ends: 'never' };
 
 export interface GenerationPlan {
@@ -227,7 +228,7 @@ export class FakeApi {
             return { status: 'success', mapped_slides: ids.length, auto_layout: 'documentary' };
         }
         if (key === 'PUT /draft/node/content') {
-            // The editor saves by itself about a second after it first shows a section's text.
+            // The editor saves what the person types, about a second after they stop.
             this.node(query.node_id).content_markdown = body.content_markdown;
             return { status: 'success' };
         }
@@ -250,6 +251,7 @@ export class FakeApi {
             const plan = this.synthesis[n.id];
             if (!plan) throw new Refusal(500, 'the test planned no synthesis for this section');
             n.status = 'drafting';
+            n.synthesis_error = null;
             this.pollsLeft[n.id] = plan.ends === 'never' ? Infinity : plan.polls;
             return { status: 'queued', run_id: n.id };
         }
@@ -265,9 +267,10 @@ export class FakeApi {
                     n.status = 'complete';
                 } else if (plan.ends === 'error') {
                     n.status = 'error'; // the text, if any, stays as it was
+                    n.synthesis_error = plan.reason ?? null;
                 }
             }
-            return { content: n.content_markdown ?? null, status: n.status };
+            return { content: n.content_markdown ?? null, status: n.status, error: n.synthesis_error ?? null };
         }
 
         // --- outline generation ---
