@@ -44,13 +44,8 @@ test('C3: "Split candidate" is shown on the section the api flags and on no othe
     await expect(page.getByText('Split candidate')).toHaveCount(1);
 });
 
-// KNOWN BUG, reported and not fixed in this change: when a synthesis ends in an error the page
-// goes on showing "Synthesizing..." with the button off, for as long as the page stays open.
-// `test.fail` makes this test pass while the bug is there and fail once it is fixed; remove the
-// marker with the fix.
-test('C4: after a failed synthesis the button can be used again', async ({ page, fake }) => {
-    test.fail(!process.env.E2E_SHOW_KNOWN_BUGS, 'known bug: a failed synthesis leaves "Synthesizing..." on');
-    fake.synthesis[SEC.wheels] = { ends: 'error', polls: 1 };
+test('C4: after a failed synthesis the button can be used again and the page says what failed', async ({ page, fake }) => {
+    fake.synthesis[SEC.wheels] = { ends: 'error', polls: 1, reason: 'the model call timed out' };
     await openApp(page);
     const wheels = section(page, SEC.wheels);
 
@@ -59,13 +54,10 @@ test('C4: after a failed synthesis the button can be used again', async ({ page,
     await expect.poll(() => fake.node(SEC.wheels).status).toBe('error');
 
     await expect(wheels.getByRole('button', { name: 'Synthesize Block' })).toBeEnabled({ timeout: 9_000 });
+    await expect(wheels.getByRole('alert')).toHaveText('Synthesis failed: the model call timed out');
 });
 
-// KNOWN BUG, reported and not fixed in this change: on a section that already has text, the page
-// stops waiting at its first check because the old text is still there, so "Synthesizing..." ends
-// before the new text exists and the old text stays on the page.
 test('C5: synthesizing a section again waits for the new text', async ({ page, fake }) => {
-    test.fail(!process.env.E2E_SHOW_KNOWN_BUGS, 'known bug: a repeat synthesis stops waiting while the old text is still there');
     const node = fake.node(SEC.wheels);
     node.content_markdown = 'The old wheel text.';
     node.status = 'complete';
@@ -80,22 +72,60 @@ test('C5: synthesizing a section again waits for the new text', async ({ page, f
     // When the page stops waiting, the new text should be what it shows.
     await expect(wheels.getByRole('button', { name: 'Synthesize Block' })).toBeEnabled({ timeout: 12_000 });
     await expect(wheels.getByText(TRUE_WHEEL)).toBeVisible({ timeout: 1_500 });
+    await expect(wheels.getByText('The old wheel text.')).toHaveCount(0);
 });
 
-// KNOWN BUG, reported and not fixed in this change: the editor has no table support, so a table in
-// a section's text is shown as run-together words, and about a second after the section is first
-// shown the page saves that flattened text over the stored text, with nobody typing.
+const TABLE = '| Tool | Use |\n| --- | --- |\n| Spoke key | Tension |';
+
 test('C6: opening a project leaves a table in a section\'s text as a table', async ({ page, fake }) => {
-    test.fail(!process.env.E2E_SHOW_KNOWN_BUGS, 'known bug: a table is flattened on screen and then saved that way');
     const node = fake.node(SEC.wheels);
-    node.content_markdown = 'Tools for the job.\n\n| Tool | Use |\n| --- | --- |\n| Spoke key | Tension |\n';
+    node.content_markdown = `Tools for the job.\n\n${TABLE}\n`;
     node.status = 'complete';
     await openApp(page);
     const wheels = section(page, SEC.wheels);
     await expect(wheels.getByText('Tools for the job.')).toBeVisible();
 
-    await expect.soft(wheels.getByRole('cell', { name: 'Spoke key' })).toBeVisible();
-    // Give the page's own delayed save time to happen, then look at what is stored.
+    await expect(wheels.getByRole('cell', { name: 'Spoke key' })).toBeVisible();
+    // Give any delayed save time to happen, then look at what is stored.
     await page.waitForTimeout(2_500);
     expect(fake.node(SEC.wheels).content_markdown).toContain('| Spoke key | Tension |');
+});
+
+// Opening a project is not an edit: whatever the sections hold, nothing is written back.
+test('N1: opening a project writes nothing', async ({ page, fake }) => {
+    const texts: Record<string, string> = {
+        [SEC.wheels]: `## Truing\n\nTighten each spoke a *quarter* turn.\n\n- check the rim\n- spin the wheel\n\n${TABLE}\n`,
+        [SEC.dough]: 'Knead until smooth.\n\n1. mix\n2. rest\n',
+        [SEC.rest]: 'Cover the bowl and wait **one hour**.\n',
+    };
+    for (const [id, text] of Object.entries(texts)) {
+        fake.node(id).content_markdown = text;
+        fake.node(id).status = 'complete';
+    }
+    await openApp(page);
+    await expect(section(page, SEC.wheels).getByText('Tighten each spoke')).toBeVisible();
+    await expect(section(page, SEC.rest).getByText('one hour')).toBeVisible();
+    await page.waitForTimeout(2_500);
+
+    expect(fake.callsTo('PUT', '/draft/node/content')).toEqual([]);
+    for (const [id, text] of Object.entries(texts)) expect(fake.node(id).content_markdown).toBe(text);
+});
+
+// Editing next to a table saves the person's change and the table exactly as it was.
+test('N2: typing in a section that holds a table saves the table unchanged', async ({ page, fake }) => {
+    const node = fake.node(SEC.wheels);
+    node.content_markdown = `Tools for the job.\n\n${TABLE}\n`;
+    node.status = 'complete';
+    await openApp(page);
+    const wheels = section(page, SEC.wheels);
+
+    await wheels.getByText('Tools for the job.').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Keep them clean.');
+    await expect.poll(() => fake.callsTo('PUT', '/draft/node/content').length, { timeout: 5_000 }).toBeGreaterThan(0);
+
+    const saved = fake.node(SEC.wheels).content_markdown ?? '';
+    expect(saved).toContain('Tools for the job. Keep them clean.');
+    expect(saved).toContain(TABLE);
+    await expect(wheels.getByRole('cell', { name: 'Spoke key' })).toBeVisible();
 });
