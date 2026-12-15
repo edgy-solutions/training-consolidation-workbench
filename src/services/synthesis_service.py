@@ -21,6 +21,7 @@ from src.workbench.alignment import Neo4jAlignmentStore
 # WB_SYNTHESIS_SLIDE_CAP overrides the slide cap per deployment; SYNTHESIS_SLIDE_CAP is its default.
 SYNTHESIS_SLIDE_CAP = 16
 SYNTHESIS_CHAR_CAP = 4000
+SYNTHESIS_ERROR_CHARS = 500  # the reason a failed synthesis keeps for the page
 
 
 def synthesis_slide_cap() -> int:
@@ -305,20 +306,20 @@ class SynthesisService:
             self._update_status(target_node_id, 'error', str(e))
 
     def _update_status(self, node_id: str, status: str, error_msg: str = None):
+        # A failure keeps its reason on the section so the page can say what failed; the next run clears it
         query = """
-        MATCH (n:TargetNode {id: $id}) 
-        SET n.status = $status
+        MATCH (n:TargetNode {id: $id})
+        SET n.status = $status, n.synthesis_error = $error
         """
-        params = {"id": node_id, "status": status}
-        if error_msg:
-            # Optionally store error message on node
-            pass 
-        self.neo4j_client.execute_query(query, params)
+        error = None
+        if status == 'error':
+            error = (error_msg or "")[:SYNTHESIS_ERROR_CHARS] or None
+        self.neo4j_client.execute_query(query, {"id": node_id, "status": status, "error": error})
 
     def _update_result(self, node_id: str, content: str, slides_sent: int = None, slides_left_out: int = 0):
         query = """
         MATCH (n:TargetNode {id: $id}) 
-        SET n.content_markdown = $content, n.status = 'complete',
+        SET n.content_markdown = $content, n.status = 'complete', n.synthesis_error = null,
             n.slides_synthesized = $sent, n.slides_left_out = $left_out
         """
         self.neo4j_client.execute_query(query, {"id": node_id, "content": content,

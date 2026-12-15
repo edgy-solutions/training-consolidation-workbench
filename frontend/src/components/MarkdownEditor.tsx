@@ -6,11 +6,12 @@ import Link from '@tiptap/extension-link';
 import Image from '@tiptap/extension-image';
 import { Bold, Italic, List, ListOrdered, Heading2, Link as LinkIcon, Code, X, Sigma } from 'lucide-react';
 import clsx from 'clsx';
-import { marked } from 'marked';
+import { Marked, marked } from 'marked';
 import TurndownService from 'turndown';
 import { useLayout } from './LayoutContext';
 import { api, assetSrc, checkFormula, formulaLink } from '../api';
 import { formulaFromUrl, placeholderFromUrl, resolveAssetPlaceholders, resolveFormulaLinks } from '../assetPlaceholders';
+import { MarkdownTable, tableBlockHtml, tableMarkdownOf } from '../markdownTable';
 
 // ... (other code)
 
@@ -20,6 +21,11 @@ interface MarkdownEditorProps {
     onJsonChange?: (json: any) => void; // Optional: export Tiptap JSON for spatial preview
 }
 
+function renderImage({ href, title, text }: { href: string; title: string | null; text: string }) {
+    const titleAttr = title ? ` title="${title}"` : '';
+    return `<img src="${href}" alt="${text}"${titleAttr} class="max-w-full h-auto rounded-lg shadow-sm my-2" />`;
+}
+
 // Configure marked v17 to properly render images and allow raw HTML
 marked.use({
     // Allow raw HTML to pass through (for resized images saved as <img> tags)
@@ -27,10 +33,19 @@ marked.use({
     breaks: false,
     gfm: true,
     renderer: {
-        image({ href, title, text }: { href: string; title: string | null; text: string }) {
-            const titleAttr = title ? ` title="${title}"` : '';
-            return `<img src="${href}" alt="${text}"${titleAttr} class="max-w-full h-auto rounded-lg shadow-sm my-2" />`;
-        }
+        image: renderImage,
+    }
+});
+
+// The editor's own renderer: the same, except that a table becomes the block that keeps its markdown.
+// The shared one above stays as it is for the slide previews, which show tables as HTML.
+const editorMarked = new Marked({
+    async: false,
+    breaks: false,
+    gfm: true,
+    renderer: {
+        image: renderImage,
+        table: (token: { raw: string }) => tableBlockHtml(token.raw),
     }
 });
 
@@ -71,6 +86,12 @@ const toStableUrl = (url: string): string => {
         return url;
     }
 };
+
+// A table block gives back the markdown it holds, unchanged
+turndownService.addRule('markdownTable', {
+    filter: node => node.nodeName === 'DIV' && tableMarkdownOf(node as HTMLElement) !== null,
+    replacement: (_content, node) => `\n\n${tableMarkdownOf(node as HTMLElement)}\n\n`,
+});
 
 // Ensure turndown properly converts images back to markdown with stable URLs
 turndownService.addRule('images', {
@@ -240,6 +261,8 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
     const [viewMode, setViewMode] = useState<'wysiwyg' | 'markdown'>('wysiwyg');
     const [markdownText, setMarkdownText] = useState(content);
     const [resolvedContent, setResolvedContent] = useState<string | null>(null);
+    // The content prop that resolvedContent was made from: until they match, the resolved text is stale
+    const [resolvedFor, setResolvedFor] = useState<string | null>(null);
     // Insert formula: LaTeX drawn by the api as an image; the image keeps the LaTeX as its alt text
     const [formulaOpen, setFormulaOpen] = useState(false);
     const [formulaTex, setFormulaTex] = useState('');
@@ -290,9 +313,11 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
                 const resolved = await resolveAssetPlaceholders(await resolveMinioUrls(content));
                 if (!cancelled) {
                     setResolvedContent(resolved);
+                    setResolvedFor(content);
                 }
             } else {
                 setResolvedContent(content);
+                setResolvedFor(content);
             }
         };
 
@@ -314,6 +339,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
             Link.configure({
                 openOnClick: false,
             }),
+            MarkdownTable,
             // Use extend to add React Node View and support width
             Image.extend({
                 addAttributes() {
@@ -433,7 +459,9 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
             console.log('[MarkdownEditor] No editor yet');
             return;
         }
-        if (resolvedContent === null) {
+        // A new content prop arrives before its resolved text does: loading now would show the old text
+        // and mark the new one as loaded, so the new text would never be shown.
+        if (resolvedContent === null || resolvedFor !== content) {
             console.log('[MarkdownEditor] Waiting for URL resolution...');
             return;
         }
@@ -461,14 +489,17 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
 
         // Load the new content into the editor
         console.log('[MarkdownEditor] Loading new content into editor, length:', resolvedContent?.length || 0);
-        const newHtml = marked.parse(resolvedContent || '') as string;
+        const newHtml = editorMarked.parse(resolvedContent || '') as string;
         console.log('[MarkdownEditor] Parsed HTML length:', newHtml.length);
-        editor.commands.setContent(newHtml);
+        // Loading is not an edit: no update event, so nothing is saved. The baseline is what the editor
+        // would write back for this text untouched, so only a change the person makes differs from it.
+        editor.commands.setContent(newHtml, { emitUpdate: false });
         lastLoadedContentRef.current = content;
-        lastSavedContent.current = content;
+        lastSavedContent.current = turndownService.turndown(editor.getHTML());
         setMarkdownText(content);
+        onJsonChange?.(editor.getJSON());
         console.log('[MarkdownEditor] Content updated from props successfully');
-    }, [resolvedContent, editor, content]);
+    }, [resolvedContent, resolvedFor, editor, content]);
 
     const insertFormula = async () => {
         const tex = formulaTex.trim();
@@ -639,7 +670,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
                         setMarkdownText(newMarkdown);
 
                         // Update TipTap editor with new markdown
-                        const html = marked.parse(resolveFormulaLinks(newMarkdown || '')) as string;
+                        const html = editorMarked.parse(resolveFormulaLinks(newMarkdown || '')) as string;
                         editor.commands.setContent(html);
 
                         // Save
