@@ -290,7 +290,7 @@ export const api = {
         return res.data;
     },
     getSynthesisPreview: async (nodeId: string) => {
-        const res = await axios.get<{ content: string, status: string }>(`${API_URL}/synthesis/preview/${nodeId}`);
+        const res = await axios.get<{ content: string, status: string, error?: string | null }>(`${API_URL}/synthesis/preview/${nodeId}`);
         return res.data;
     },
     searchConcepts: async (q: string) => {

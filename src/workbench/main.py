@@ -1694,7 +1694,7 @@ def trigger_synthesis(request: SynthesisRequest, background_tasks: BackgroundTas
     
     # 2. Update status to drafting
     neo4j_client.execute_query("""
-        MATCH (n:TargetNode {id: $id}) SET n.status = 'drafting'
+        MATCH (n:TargetNode {id: $id}) SET n.status = 'drafting', n.synthesis_error = null
     """, {"id": request.target_node_id})
     
     # 3. Trigger Background Task
@@ -1728,13 +1728,13 @@ def get_synthesis_preview(node_id: str, current_user: User = Depends(get_current
     _require_readable(current_user.id, node_id)
     query = """
     MATCH (n:TargetNode {id: $id})
-    RETURN n.content_markdown as content, n.status as status
+    RETURN n.content_markdown as content, n.status as status, n.synthesis_error as error
     """
     results = neo4j_client.execute_query(query, {"id": node_id})
     if not results:
         raise HTTPException(status_code=404, detail="Node not found")
-        
-    return {"content": results[0]["content"], "status": results[0]["status"]}
+
+    return {"content": results[0]["content"], "status": results[0]["status"], "error": results[0].get("error")}
 
 # --- F. Curriculum Generator ---
 
