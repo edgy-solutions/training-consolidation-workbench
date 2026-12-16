@@ -25,6 +25,8 @@ export interface FakeNode {
     content_markdown?: string;
     synthesis_error?: string | null; // why the last synthesis failed, as the server keeps it
     is_unassigned?: boolean;
+    is_suggestion?: boolean; // the api sets it when the stored status is 'suggestion'
+    suggested_source_ids?: string[]; // SUGGESTED_SOURCE links; a suggestion's slides are drawn from these
     unplaced?: Unplaced[];
     dismissed?: Dismissed[];
 }
