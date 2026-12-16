@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "smoke": "playwright test -c playwright.smoke.config.ts",
     "test:types": "tsc -p tsconfig.tests.json --noEmit"
   },
   "dependencies": {

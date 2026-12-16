@@ -161,3 +161,31 @@ test('U10: "Dismiss all" dismisses every parked slide', async ({ page, fake }) =
     for (const reason of Object.values(REASON)) await expect(park.getByText(reason, { exact: true })).toBeVisible();
     expect(fake.node(SEC.park).dismissed!.map(d => d.slide_id)).toEqual(['bake_p7', 'bike_p5', 'plant_p2']);
 });
+
+// Regression, fixed in 0.1.15: the parking lot was found by its exact title, "Unassigned / For Review",
+// but the generator stores "⚠️ Unassigned / For Review" with status 'suggestion' and its slides as
+// SUGGESTED_SOURCE links. So it was drawn as a
+// purple AI suggestion with a section-level Accept, and its slides could not be reviewed one by one.
+const GENERATED_TITLE = '⚠️ Unassigned / For Review';
+
+test('U11: the parking lot as the generator stores it is drawn as the parking lot, not an AI suggestion', async ({ page, fake }) => {
+    Object.assign(fake.node(SEC.park), { title: GENERATED_TITLE, status: 'suggestion', is_suggestion: true,
+        suggested_source_ids: [...fake.node(SEC.park).source_refs] });
+    await openApp(page);
+    const park = section(page, SEC.park);
+
+    await expect(park.getByText('Parking Lot', { exact: true })).toBeVisible();
+    await expect(park.getByText('AI Suggestion', { exact: true })).toHaveCount(0);
+    await expect(reviewRow(park, REASON.bake_p7).getByRole('button', { name: 'Accept' })).toBeEnabled();
+    await expect(park.getByRole('button', { name: 'Dismiss all' })).toBeEnabled();
+});
+
+test('U12: a parking lot from an older project, with the title and no flag, is still the parking lot', async ({ page, fake }) => {
+    Object.assign(fake.node(SEC.park), { title: GENERATED_TITLE, status: 'suggestion', is_suggestion: true,
+        suggested_source_ids: [...fake.node(SEC.park).source_refs], is_unassigned: undefined });
+    await openApp(page);
+    const park = section(page, SEC.park);
+
+    await expect(park.getByText('Parking Lot', { exact: true })).toBeVisible();
+    await expect(park.getByText('AI Suggestion', { exact: true })).toHaveCount(0);
+});

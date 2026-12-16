@@ -96,6 +96,13 @@ const CHECKS = [
       find: "if (result.status !== 'drafting') {", replace: "if (result.status !== 'drafting' || result.content) {" },
     { id: 'C5', what: 'load the resolved copy of the old text when new text arrives', file: EDITOR,
       find: 'if (resolvedContent === null || resolvedFor !== content) {', replace: 'if (resolvedContent === null) {' },
+    // Regressions for the fix in 0.1.15: how the section editor knows the parking lot.
+    { id: 'U11', what: 'find the parking lot by its exact title again, as before 0.1.15', file: SYNTH,
+      find: 'const isUnassigned = node.is_unassigned || node.title.includes("Unassigned / For Review");',
+      replace: 'const isUnassigned = node.title === "Unassigned / For Review";' },
+    { id: 'U12', what: 'trust only the flag, so older projects lose their parking lot', file: SYNTH,
+      find: 'const isUnassigned = node.is_unassigned || node.title.includes("Unassigned / For Review");',
+      replace: 'const isUnassigned = node.is_unassigned;' },
     { id: 'C6', what: 'leave the table block out of the editor', file: EDITOR,
       find: '            MarkdownTable,\n', replace: '' },
     { id: 'N1', what: 'let loading text count as an edit', file: EDITOR,
