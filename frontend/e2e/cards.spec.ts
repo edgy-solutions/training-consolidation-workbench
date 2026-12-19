@@ -220,7 +220,7 @@ test('P10: the Slides stepper starts at the source-slide count, and saves the nu
     await expect(stepper).toHaveValue('2');
 });
 
-test('P12: with more source slides than the synthesis cap, the stepper starts at the cap and shows it', async ({ page, fake }) => {
+test('P13: with more source slides than the synthesis cap, the stepper starts at the cap and shows it', async ({ page, fake }) => {
     fake.cap = 1;
     fake.node(SEC.wheels).content_markdown = 'Some text.';
     await openApp(page);
