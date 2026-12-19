@@ -7,7 +7,7 @@ import io
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -22,9 +22,10 @@ from src.publishing.deck_template import DECK_TEMPLATE_VERSION, STANDIN_MAPPING
 from src.publishing.formula import DPI as FORMULA_DPI, texs_from_ref
 from src.publishing.image_ids import ImageRefError
 from src.publishing.course import (
-    DEFAULT_MAX_BULLETS, DEFAULT_MAX_SUMMARY_ITEMS, Course, DeckExportError, course_concepts, deck_slides, decks, format_citation, more_in_notes, summary_items,
-    format_deck_line, iter_leaves, notes_text, sources_body, title_body,
+    DEFAULT_MAX_BULLETS, DEFAULT_MAX_SUMMARY_ITEMS, Course, DeckExportError, course_concepts, decks, format_citation, more_in_notes, summary_items,
+    format_deck_line, sources_body,
 )
+from src.publishing.pagination import SLIDE_TYPES, deck_pages, validate_capacities
 
 NOTES_PAGE = "notes-page"
 
@@ -37,7 +38,10 @@ ROLES = {
     "concept-with-figure": {"required": ["title", "body", "image"], "optional": ["notes"]},
     "summary": {"required": ["title", "body"], "optional": []},
     "sources": {"required": ["title", "body"], "optional": []},
+    # every slide type is an optional role: a page of that type uses it when the mapping has it
+    **{t: {"required": ["title", "body"], "optional": ["image", "notes"]} for t in SLIDE_TYPES},
 }
+PLAN_ROLES_NOTE = "a slide type role is needed only when a page uses it"
 # Fields an older mapping may still name: accepted and warned about, never written, so the sweep removes the placeholder.
 RETIRED_FIELDS = {"concept": ["citation"], "concept-with-figure": ["citation"]}
 IMAGE_TYPES = (PP_PLACEHOLDER.PICTURE, PP_PLACEHOLDER.OBJECT)
@@ -51,6 +55,7 @@ class Mapping:
     roles: Dict[str, dict]
     max_bullets_per_slide: object = DEFAULT_MAX_BULLETS
     max_summary_items: object = DEFAULT_MAX_SUMMARY_ITEMS
+    capacities: object = None  # {slide type: {lines, chars_per_line, words, table_rows}} overrides
 
     @property
     def section_body(self) -> bool:
@@ -72,7 +77,8 @@ def load_mapping(path) -> Mapping:
     if not isinstance(raw, dict):
         raise DeckExportError([f"mapping file {path} is not a mapping"])
     return Mapping(path, raw.get("deck_template"), raw.get("template"), raw.get("roles") or {},
-                   raw.get("max_bullets_per_slide", DEFAULT_MAX_BULLETS), raw.get("max_summary_items", DEFAULT_MAX_SUMMARY_ITEMS))
+                   raw.get("max_bullets_per_slide", DEFAULT_MAX_BULLETS), raw.get("max_summary_items", DEFAULT_MAX_SUMMARY_ITEMS),
+                   raw.get("capacities"))
 
 
 def _all_layouts(prs):
@@ -137,13 +143,12 @@ def _valid_count(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool) and v >= 1
 
 
-def _needed_roles(course, max_bullets=DEFAULT_MAX_BULLETS):
-    return list(dict.fromkeys(role for role, _ in deck_slides(course, max_bullets)))
+def _needed_roles(course, mapping):
+    return list(dict.fromkeys(p.role for p in deck_pages(course, mapping)))
 
 
 def validate(mapping: Mapping, course) -> List[str]:
-    v = mapping.max_bullets_per_slide
-    return validate_mapping(mapping, _needed_roles(course, v if _valid_count(v) else DEFAULT_MAX_BULLETS))
+    return validate_mapping(mapping, _needed_roles(course, mapping))
 
 
 def validate_mapping(mapping: Mapping, needed_roles) -> List[str]:
@@ -154,6 +159,7 @@ def validate_mapping(mapping: Mapping, needed_roles) -> List[str]:
         problems.append(f"max_bullets_per_slide must be a whole number of at least 1, got {mapping.max_bullets_per_slide!r}")
     if not _valid_count(mapping.max_summary_items):
         problems.append(f"max_summary_items must be a whole number of at least 1, got {mapping.max_summary_items!r}")
+    problems += validate_capacities(mapping.capacities)
     prs = None
     if not mapping.template:
         problems.append("the mapping names no template")
@@ -272,17 +278,11 @@ def _plain(text_frame):
     return [p.text for p in text_frame.paragraphs if p.text.strip()]
 
 
-def _expected_fields(role, item, course):
-    """field -> markdown text for a slide's role."""
-    if role == "title":
-        return {"title": course.title, "body": title_body(course)}
-    if role == "section":
-        return {"title": item.title, "body": item.body}
-    if role in ("concept", "concept-with-figure"):
-        return {"title": item.title, "body": item.body, "notes": notes_text(item)}
-    if role == "summary":
-        return {"title": item.title, "body": item.body, "notes": item.notes}
-    return {"title": "Sources", "body": sources_body(course), "notes": "\n".join(format_deck_line(d) for d in decks(course))}
+def _expected_fields(page):
+    """field -> markdown text for a page."""
+    if page.role in ("title", "section"):
+        return {"title": page.title, "body": page.body}
+    return {"title": page.title, "body": page.body, "notes": page.notes}
 
 
 def _fit_formula(pic):
@@ -306,15 +306,28 @@ def _drop_template_slides(prs):
         ids.remove(sld)
 
 
+def _image_of(images, page):
+    """The bytes for a page's figure: keyed by its ref (the exporter's key), or, for the first figure of a leaf, by the leaf id."""
+    if not page.figure:
+        return None
+    data = images.get(page.figure)
+    if data is None and page._fig_idx == 0 and page._leaf is not None:
+        data = images.get(page._leaf.id)
+    return data
+
+
 def deck_digest(course, images, max_bullets=DEFAULT_MAX_BULLETS, max_summary=DEFAULT_MAX_SUMMARY_ITEMS,
-                section_body=True) -> str:
+                section_body=True, mapping=None) -> str:
     """sha256 of what the exporter writes: each slide's number, role, fields and picture bytes.
-    It hashes the content, not the file: a pptx is a zip with write times in it."""
+    It hashes the content, not the file: a pptx is a zip with write times in it.
+    With `mapping` the pages are the mapping's; without, the legacy limits given."""
+    if mapping is None:
+        from src.publishing.pagination import legacy_params
+        mapping = legacy_params(max_bullets, max_summary, section_body)
     rows = []
-    for n, (role, item) in enumerate(deck_slides(course, max_bullets, max_summary, section_body), start=1):
-        data = images.get(item.id) if role == "concept-with-figure" else None
-        rows.append([n, role, _expected_fields(role, item, course),
-                     hashlib.sha256(data).hexdigest() if data else None])
+    for n, page in enumerate(deck_pages(course, mapping), start=1):
+        data = _image_of(images, page)
+        rows.append([n, page.role, _expected_fields(page), hashlib.sha256(data).hexdigest() if data else None])
     blob = json.dumps(rows, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
@@ -330,45 +343,57 @@ def export_deck(course: Course, mapping_path, out_path, resolve_image, render_an
     if problems:
         raise DeckExportError(problems)
 
-    images: Dict[str, bytes] = {}
-    for leaf in iter_leaves(course):
-        if not leaf.figure:
+    pages = deck_pages(course, mapping)
+    images: Dict[str, bytes] = {}  # by figure ref
+    failed: Dict[str, str] = {}
+    reported = set()
+    for page in pages:
+        ref = page.figure
+        if not ref:
             continue
-        try:
-            data = resolve_image(leaf.figure.ref)
-        except ImageRefError as e:
-            problems.append(f"leaf '{leaf.title}': {e}")
-            continue
-        except Exception:
-            data = None
-        if not data:
-            problems.append(f"image '{leaf.figure.ref}' on '{leaf.title}' could not be resolved")
-        else:
-            images[leaf.id] = data
+        title = page._leaf.title if page._leaf is not None else page.title
+        if ref not in images and ref not in failed:
+            try:
+                data = resolve_image(ref)
+            except ImageRefError as e:
+                failed[ref] = f"leaf '{{}}': {e}"
+                data = None
+            except Exception:
+                data = None
+            if data:
+                images[ref] = data
+            elif ref not in failed:
+                failed[ref] = f"image '{ref}' on '{{}}' could not be resolved"
+        if ref in failed and (title, ref) not in reported:
+            reported.add((title, ref))
+            problems.append(failed[ref].replace("{}", title, 1))
     if problems:
         raise DeckExportError(problems)
 
-    digest = deck_digest(course, images, mapping.max_bullets_per_slide, mapping.max_summary_items, mapping.section_body)
+    digest = deck_digest(course, images, mapping=mapping)
     comments = _comments(digest, render_anyway)
     prs = Presentation(str(mapping.template_path))
     prs.core_properties.comments = comments
     for warning in mapping_warnings(mapping):
         print(f"WARN: deck template: {warning}")
     _drop_template_slides(prs)
-    for role, item in deck_slides(course, mapping.max_bullets_per_slide, mapping.max_summary_items, mapping.section_body):
+    for page in pages:
+        role = page.role
         spec = mapping.roles[role]
         fields = dict(spec.get("placeholders") or {})
         if "notes" in ROLES[role]["optional"]:
             fields.setdefault("notes", NOTES_PAGE)  # contract section 2.2: omitted means the notes page
         slide = prs.slides.add_slide(_resolve_layout(prs, role, spec)[0])
-        values = _expected_fields(role, item, course)
+        values = _expected_fields(page)
         used = set()
         for f, idx in fields.items():
             if f == "image":
                 # python-pptx gives only a picture placeholder insert_picture; an object placeholder takes it the same way.
+                if not page.figure:
+                    continue  # a slide-type role maps an image and this page has none: the sweep removes the placeholder
                 ph = slide.placeholders[idx]
-                pic = PicturePlaceholder(ph._element, ph._parent).insert_picture(io.BytesIO(images[item.id]))
-                if item.figure is not None and texs_from_ref(item.figure.ref):
+                pic = PicturePlaceholder(ph._element, ph._parent).insert_picture(io.BytesIO(images[page.figure]))
+                if texs_from_ref(page.figure):
                     _fit_formula(pic)
                 used.add(idx)
             elif f == "notes":
@@ -380,12 +405,12 @@ def export_deck(course: Course, mapping_path, out_path, resolve_image, render_an
             elif f in values:
                 frame = slide.placeholders[idx].text_frame
                 write_text(frame, values[f])
-                if role == "summary" and f == "body" and item.notes:
+                if role == "summary" and f == "body" and page.notes:
                     _plain_paragraph(frame.paragraphs[-1])  # the "+N more in notes" line
                 if f == "body":
                     frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE  # shrink on overflow; no font or size is set
                 used.add(idx)
-        if role == "sources" or (role == "summary" and item.notes):
+        if role == "sources" or (role == "summary" and page.notes):
             slide.notes_slide.notes_text_frame.text = values["notes"]
         for ph in list(slide.placeholders):
             if ph.placeholder_format.idx not in used:
@@ -433,9 +458,9 @@ def check_round_trip(course, mapping, pptx_path) -> List[str]:
     problems: List[str] = []
     prs = Presentation(str(pptx_path))
     slides = list(prs.slides)
-    expected = list(deck_slides(course, mapping.max_bullets_per_slide, mapping.max_summary_items, mapping.section_body))
+    expected = deck_pages(course, mapping)
 
-    want = [mapping.roles[role]["layout"] for role, _ in expected]
+    want = [mapping.roles[role]["layout"] for role in (p.role for p in expected)]
     got = [s.slide_layout.name for s in slides]
     if want != got:
         problems.append(f"slide sequence: expected {len(want)} slides with layouts {want}, found {len(got)} with {got}")
@@ -444,8 +469,11 @@ def check_round_trip(course, mapping, pptx_path) -> List[str]:
     seen: Dict[str, List[int]] = {}
     summary: List[str] = []
     summary_notes: List[str] = []
-    for n, (slide, (role, item)) in enumerate(zip(slides, expected), start=1):
-        if role in ("concept", "concept-with-figure"):
+    for n, (slide, page) in enumerate(zip(slides, expected), start=1):
+        role = page.role
+        item = page._leaf
+        if page.plan_id is not None:  # a plan page is checked like a concept slide
+            item = replace(page._leaf, title=page.title, sources=list(page._refs))
             lines = _slide_text(slide, mapping, role, "notes") or []
             line = next((ln for ln in reversed(lines) if ln.startswith("Concepts:")), None)
             actual = [c.strip() for c in line[len("Concepts:"):].split(";") if c.strip()] if line else []
@@ -467,9 +495,9 @@ def check_round_trip(course, mapping, pptx_path) -> List[str]:
                                     f"directly before the Concepts line")
 
         has_pic = _has_picture(slide)
-        if role == "concept-with-figure" and not has_pic:
+        if page.plan_id is not None and page.figure and not has_pic:
             problems.append(f"slide {n} ('{item.title}'): the figure is missing")
-        if role != "concept-with-figure" and has_pic:
+        if not (page.plan_id is not None and page.figure) and has_pic:
             problems.append(f"slide {n} ({role}): holds a picture but should not")
 
         if role == "summary":

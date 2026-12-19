@@ -29,6 +29,16 @@ class Figure:
 
 
 @dataclass
+class Plan:
+    """One planned slide of a leaf: markdown holds its image markup; sources are what it draws on."""
+    id: str
+    title: str
+    slide_type: str
+    markdown: str
+    sources: List[SourceRef] = field(default_factory=list)
+
+
+@dataclass
 class Leaf:
     id: str
     title: str
@@ -38,6 +48,9 @@ class Leaf:
     figure: Optional[Figure]
     sources: List[SourceRef]
     role: str = "technical"
+    # A leaf with no plans of its own is one plan made of its title, body, first figure and sources, of this type.
+    plans: List[Plan] = field(default_factory=list)
+    slide_type: str = "documentary"
 
 
 @dataclass
@@ -191,59 +204,10 @@ def drop_repeated_title(title, body) -> str:
 
 def split_bullets(body, max_bullets) -> List[str]:
     """Chunks of a body holding at most max_bullets lines each. A heading counts 0 and stays with what follows it;
-    a bullet and its indented lines stay together unless that block alone is over the limit, which is cut by line."""
-    lines = [ln for ln in (body or "").splitlines() if ln.strip()]
-    if sum(1 for ln in lines if not _is_heading(ln)) <= max_bullets:
-        return [body]
-    blocks: List[List[str]] = []
-    pending: List[str] = []
-    for ln in lines:
-        if _is_heading(ln):
-            pending.append(ln)
-        elif _indent(ln) == 0 or not blocks:
-            blocks.append(pending + [ln])
-            pending = []
-        else:
-            blocks[-1] += pending + [ln]
-            pending = []
-    if pending:
-        if blocks:
-            blocks[-1] += pending
-        else:
-            blocks.append(pending)
-
-    chunks: List[List[str]] = []
-    cur: List[str] = []
-    count = 0
-
-    def flush():
-        nonlocal cur, count
-        tail = []
-        while cur and _is_heading(cur[-1]):
-            tail.insert(0, cur.pop())  # a heading never ends a chunk
-        if cur:
-            chunks.append(cur)
-        cur, count = tail, 0
-
-    for block in blocks:
-        size = sum(1 for ln in block if not _is_heading(ln))
-        if count + size <= max_bullets:
-            cur += block
-            count += size
-            continue
-        flush()
-        if size <= max_bullets:
-            cur, count = cur + block, size
-            continue
-        for ln in block:  # an oversized block is cut by line
-            if not _is_heading(ln):
-                if count == max_bullets:
-                    flush()
-                count += 1
-            cur.append(ln)
-    if cur:
-        chunks.append(cur)
-    return ["\n".join(c) for c in chunks]
+    a bullet and its indented lines stay together unless that block alone is over the limit, which is cut by line.
+    This is the pagination module's count mode."""
+    from src.publishing.pagination import split_text
+    return split_text(body, {"lines": max_bullets, "chars_per_line": None, "words": None, "table_rows": None})
 
 
 @dataclass
@@ -287,33 +251,25 @@ def skipped_sections(course, section_body=True) -> List[Dict]:
 
 
 def deck_slides(course, max_bullets=DEFAULT_MAX_BULLETS, max_summary=DEFAULT_MAX_SUMMARY_ITEMS, section_body=True):
-    """(role, item) in export order: iter_slides, with a long body or the summary split over continuation slides.
-    A section yields its body as slides of role section, continuing like a concept; with no body, or when section_body
-    is false (the mapping maps no section body), it yields no slide and its children follow as usual.
-    A leading heading that repeats the title is dropped before splitting.
-    The summary shows max_summary concepts spread evenly over the fewest slides; the rest go in the last one's notes."""
-    for role, item in iter_slides(course):
-        if role in ("concept", "concept-with-figure"):
-            for i, chunk in enumerate(split_bullets(drop_repeated_title(item.title, item.body), max_bullets)):
-                if i == 0:
-                    yield role, replace(item, body=chunk)
-                else:
-                    yield "concept", replace(item, title=item.title + CONT_SUFFIX, body=chunk, figure=None, notes="")
-        elif role == "section":
-            if not _section_has_slide(item, section_body):
-                continue
-            for i, chunk in enumerate(split_bullets(drop_repeated_title(item.title, item.body), max_bullets)):
-                yield "section", replace(item, title=item.title + (CONT_SUFFIX if i else ""), body=chunk)
-        elif role == "summary":
-            shown, rest = summary_items(course, max_summary)
-            chunks = ["\n".join("- " + c for c in part) for part in even_split(shown, max_bullets)]
-            if rest:  # the line is not a bullet and does not count against max_bullets
-                chunks[-1] += "\n" + more_in_notes(rest)
-            for i, chunk in enumerate(chunks):
-                last = i == len(chunks) - 1
-                yield "summary", SummaryPart("Summary" + (CONT_SUFFIX if i else ""), chunk, "\n".join(rest) if last else "")
+    """(role, item) in export order: the legacy view of pagination.deck_pages (one splitter, there).
+    A leaf page yields a copy of the leaf with that page's title, body, figure and notes; a section page a copy of the
+    section; the summary a SummaryPart; the title and sources pages the course."""
+    from src.publishing.pagination import deck_pages, legacy_params
+    for page in deck_pages(course, legacy_params(max_bullets, max_summary, section_body)):
+        if page.plan_id is not None:
+            leaf = page._leaf
+            first = page.plan_id == _first_plan_id(leaf) and not page.continued
+            yield page.role, replace(leaf, title=page.title, body=page.body, sources=list(page._refs),
+                                     figure=Figure(page.figure) if page.figure else None,
+                                     notes=leaf.notes if first else "")
+        elif page.role == "section":
+            yield "section", replace(page._item, title=page.title, body=page.body)
         else:
-            yield role, item
+            yield page.role, page._item
+
+
+def _first_plan_id(leaf) -> str:
+    return leaf.plans[0].id if leaf.plans else f"{leaf.id}/1"
 
 
 def split_body_and_figure(markdown):
@@ -424,16 +380,24 @@ def build_course(project, nodes, lookup) -> Course:
         if not body:
             problems.append(f"leaf {where}: the body is empty")
         if len(refs) > 1:
-            from src.publishing.formula import merge_formula_refs, texs_from_ref
+            from src.publishing.formula import merge_formula_refs
             merged = merge_formula_refs(refs)
             if merged is not None:
                 refs = [merged]  # formulas only: stacked into one figure
-            elif any(texs_from_ref(r) for r in refs):
-                problems.append(f"leaf {where}: has {len(refs)} image references and a slide holds one; "
-                                "its formulas can share one picture, but not with another image")
-            else:
-                problems.append(f"leaf {where}: has {len(refs)} image references and a slide holds one")
-        return Leaf(n["id"], title, concepts, body, n.get("notes") or "", Figure(refs[0]) if refs else None, sources, role)
+        from src.workbench.slide_plans import plans_view
+        view = plans_view(dict(n, id=n["id"]))
+        plans: List[Plan] = []
+        if view["stored"]:
+            by_id = {s.slide_id: s for s in sources}
+            for p in view["plans"]:
+                plans.append(Plan(p["id"], p.get("title") or "", p["slide_type"], p.get("content_markdown") or "",
+                                  [by_id[i] for i in p.get("source_slide_ids") or [] if i in by_id]))
+        elif len(refs) > 1:  # several figures: the plan carries the markup so each can start its page
+            plans.append(Plan(view["plans"][0]["id"], title, view["plans"][0]["slide_type"],
+                              n.get("content_markdown") or "", list(sources)))
+        slide_type = view["plans"][0]["slide_type"] if not view["stored"] else "documentary"
+        return Leaf(n["id"], title, concepts, body, n.get("notes") or "", Figure(refs[0]) if refs else None, sources, role,
+                    plans, slide_type)
 
     course = Course(project.get("title") or "",
                     [convert(n, n.get("section_type") or "technical") for n in children_of(None)])

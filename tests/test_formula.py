@@ -166,14 +166,15 @@ def test_two_formulas_in_a_section_export_as_one_uncropped_figure(tmp_path):
     assert 0 <= pic.top and pic.top + pic.height <= prs.slide_height
 
 
-def test_a_formula_beside_another_image_is_refused_with_a_hint():
-    from src.publishing.course import ReaderLookup, build_course
-    from src.publishing.course import DeckExportError
+def test_a_formula_beside_another_image_goes_on_its_own_slide():
+    # 0.1.18 (approved design section 2): no longer refused; the image after the formula starts a continuation slide.
+    from src.publishing.course import ReaderLookup, build_course, deck_slides
     from tests import deck_fixtures as fx
 
     d = fx.course_data()
     node = next(n for n in d["nodes"] if n["id"] == "n-pascal")
     node["content_markdown"] += _image_md(r"F_n = \sqrt{K/M}") + "\n\n{{abcdef012345--a.png}}\n"
-    with pytest.raises(DeckExportError) as e:
-        build_course(d["project"], d["nodes"], ReaderLookup(fx.reader()))
-    assert "formulas can share one picture, but not with another image" in str(e.value)
+    course = build_course(d["project"], d["nodes"], ReaderLookup(fx.reader()))
+    figures = [i.figure.ref for r, i in deck_slides(course) if getattr(i, "id", None) == "n-pascal" and i.figure]
+    assert figures[-1] == "abcdef012345--a.png"
+    assert texs_from_ref(figures[-2])

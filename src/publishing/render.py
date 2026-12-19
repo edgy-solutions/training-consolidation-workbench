@@ -13,6 +13,7 @@ from src.publishing.course import (
     DeckExportError,
     build_course,
     concept_overlaps,
+    iter_leaf_nodes,
     skipped_sections,
     unfinished_sections,
 )
@@ -31,6 +32,7 @@ RETURN n.id AS id, parent.id AS parent_id, n.title AS title, n.order AS order,
        coalesce(n.is_unassigned, false) AS is_unassigned,
        coalesce(n.source_slide_ids, []) AS source_refs,
        coalesce(n.section_type,'technical') AS section_type, n.status AS status,
+       n.target_layout AS target_layout, n.slide_plans AS slide_plans,
        [(n)-[:SUGGESTED_SOURCE]->(s:Slide) | s.id] AS suggested_ids,
        [(n)-[:SUGGESTED_SOURCE|DERIVED_FROM]->(:Slide)<-[:HAS_SLIDE]-(c:Course) | c.id] AS slide_decks
 """
@@ -115,6 +117,31 @@ def _overlap_lines(overlaps):
     return [f"concept '{o['concept']}' is on {len(o['sections'])} sections: "
             + ", ".join(f"'{s['title']}'" for s in o["sections"]) + "; rendering needs a reason"
             for o in overlaps]
+
+
+def preview_pages(project_id, *, neo4j_client, reader, mapping=None) -> dict:
+    """What the preview shows: the pages of every leaf section from its plans, and the deck's pages built the way
+    render_project builds a pptx (no file is written). `mapping` is the configured Mapping or None for the defaults.
+    LookupError when the project does not exist."""
+    from src.publishing import pagination
+    from src.workbench.slide_plans import plans_view
+    project = _project(neo4j_client, project_id)
+    nodes = fetch_course_nodes(neo4j_client, project_id)
+    caps = pagination.capacities(mapping)
+    roles = mapping.roles if mapping else None
+    sections = {}
+    for node, _ in iter_leaf_nodes(project, nodes):
+        view = plans_view(node)
+        sections[node["id"]] = [pagination.page_json(p) for p in pagination.plan_pages(
+            view["plans"], caps, section_id=node["id"], roles=roles, section_title=node.get("title"))]
+    lookup, _ = _lookup_and_resolver(neo4j_client, None, reader, project["deck_ids"])
+    deck, problems = None, []
+    try:
+        course = build_course(project, nodes, lookup)
+        deck = [pagination.page_json(p) for p in pagination.deck_pages(course, mapping)]
+    except DeckExportError as e:
+        problems = e.problems
+    return {"sections": sections, "deck": deck, "problems": problems, "capacities": pagination.capacities_json(caps)}
 
 
 def render_project(project_id, fmt, template_name, out_path, *, neo4j_client, minio_client, reader, override=None) -> Path:
