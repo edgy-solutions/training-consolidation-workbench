@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { runtimeEnv } from './runtimeConfig';
 import { LOGIN_CONFIGURED, OIDC_AUTHORITY, OIDC_CLIENT_ID } from './auth/config';
+import type { LayoutArchetype } from './components/LayoutContext';
 
 export const API_URL = runtimeEnv('VITE_API_URL') || 'http://localhost:8000';
 
@@ -51,6 +52,49 @@ export interface SourceSlide {
     course_title?: string;
 }
 
+export type SlideType = LayoutArchetype;
+export const SLIDE_TYPES: SlideType[] = ['documentary', 'split', 'grid', 'hero', 'content_caption', 'table', 'blank'];
+
+/** One slide a section is paginated into. */
+export interface SlidePlan {
+    id: string;
+    title: string;
+    slide_type: SlideType;
+    content_markdown: string;
+    source_slide_ids: string[];
+    origin: 'synthesized' | 'edited';
+}
+
+export interface SlidePlansView {
+    rev: number;
+    plans: SlidePlan[];
+    notice: string | null;
+    stored: boolean;
+}
+
+export interface Page {
+    page_id: string;
+    plan_id: string | null;
+    role: string;
+    slide_type: SlideType | null;
+    title: string;
+    body: string;
+    figure: string | null;
+    sources: string[];
+    continued: boolean;
+    section_id?: string | null;
+    notes?: string;
+}
+
+export interface Capacity {
+    lines: number;
+    chars_per_line: number | null;
+    words: number | null;
+    figures: number;
+    table_rows: number | null;
+    purpose: string;
+}
+
 export interface TargetDraftNode {
     id: string;
     title: string;
@@ -64,6 +108,8 @@ export interface TargetDraftNode {
     slides_left_out?: number; // slides the last synthesis left out, weakest first
     split_candidate?: boolean; // more slides than one synthesis call is sent
     content_markdown?: string; // Synthesized markdown content
+    slide_plans?: SlidePlansView | null; // the slides this section is paginated into (null for the project root)
+    slide_target?: number | null; // how many slides synthesis aims for (null: one per source slide sent)
 
     // Suggestion fields
     is_suggestion?: boolean;
@@ -399,6 +445,20 @@ export const api = {
         const res = await axios.put(`${API_URL}/draft/node/content`, { content_markdown: markdown }, {
             params: { node_id: nodeId }
         });
+        return res.data;
+    },
+    saveSlides: async (nodeId: string, rev: number, plans: SlidePlan[]) => {
+        const res = await axios.put<{ rev: number; content_markdown: string }>(
+            `${API_URL}/draft/node/slides`, { node_id: nodeId, rev, plans });
+        return res.data;
+    },
+    setSlideTarget: async (nodeId: string, slideTarget: number | null) => {
+        const res = await axios.put(`${API_URL}/draft/node/slide-target`, { node_id: nodeId, slide_target: slideTarget });
+        return res.data;
+    },
+    paginate: async (plans: SlidePlan[], defaultType?: SlideType) => {
+        const res = await axios.post<{ pages: Page[]; capacities: Record<string, Capacity> }>(
+            `${API_URL}/draft/paginate`, defaultType ? { plans, default_type: defaultType } : { plans });
         return res.data;
     },
     updateNodeTitle: async (nodeId: string, title: string) => {
