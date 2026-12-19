@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import { api } from './api';
-import type { TargetDraftNode, SectionConcepts } from './api';
+import { api, httpError } from './api';
+import type { TargetDraftNode, SectionConcepts, SlidePlan } from './api';
 import { AUTH_DISABLED } from './auth/config';
 
 // 'empty': no project could be loaded and auth is off, so show an empty outline.
@@ -30,6 +30,10 @@ interface AppState {
     mapSlideToNode: (nodeId: string, slideIds: string | string[]) => Promise<void>;
     updateNodeContent: (nodeId: string, markdown: string) => void;
     updateNodeContentJson: (nodeId: string, json: any) => void;
+    // The slides of a section: the whole list is shown at once and saved a second after the last change.
+    updateNodePlans: (nodeId: string, plans: SlidePlan[]) => void;
+    planMessages: Record<string, string>; // by node id: why the last save of the section's slides did not land
+    setSlideTarget: (nodeId: string, target: number | null) => void;
     // Heatmap State
     heatmapMode: boolean;
     searchQuery: string;
@@ -63,6 +67,7 @@ export const useAppStore = create<AppState>()(
             activeSlideId: null,
             newlyAddedNodeId: null,
             nodeContentJson: {},
+            planMessages: {},
 
             // Heatmap State
             heatmapMode: false,
@@ -95,7 +100,15 @@ export const useAppStore = create<AppState>()(
                 const { projectId } = get();
                 if (!projectId) return;
                 try {
-                    const nodes = await api.getDraftStructure(projectId);
+                    const fresh = await api.getDraftStructure(projectId);
+                    // A section whose slides are waiting to be saved keeps them: this answer predates the edit.
+                    const mine = new Map(get().structure.map(n => [n.id, n]));
+                    const nodes = fresh.map(n => {
+                        const local = mine.get(n.id);
+                        return planSavePending(n.id) && local
+                            ? { ...n, slide_plans: local.slide_plans, content_markdown: local.content_markdown }
+                            : n;
+                    });
                     set({ structure: nodes, projectStatus: 'ready' });
                     // The concepts view never breaks the outline: a failure leaves it empty.
                     let concepts: Record<string, SectionConcepts> = {};
@@ -195,7 +208,37 @@ export const useAppStore = create<AppState>()(
                         console.error(`[AutoSave] Failed to save content for node ${nodeId}`, e);
                     }
                 }, 1000); // 1 second debounce
-            }
+            },
+
+            updateNodePlans: (nodeId, plans) => {
+                // The list shows at once; the save follows a second after the last change, one per section.
+                set((state) => ({
+                    structure: state.structure.map(node => node.id === nodeId ? {
+                        ...node,
+                        slide_plans: { rev: node.slide_plans?.rev ?? 0, ...node.slide_plans, plans, notice: null, stored: true },
+                    } : node),
+                }));
+                if (planTimers[nodeId]) clearTimeout(planTimers[nodeId]);
+                planTimers[nodeId] = setTimeout(() => {
+                    delete planTimers[nodeId];
+                    void savePlans(nodeId, set, get);
+                }, 1000);
+            },
+
+            setSlideTarget: (nodeId, target) => {
+                set((state) => ({
+                    structure: state.structure.map(node => node.id === nodeId ? { ...node, slide_target: target } : node),
+                }));
+                if (targetTimers[nodeId]) clearTimeout(targetTimers[nodeId]);
+                targetTimers[nodeId] = setTimeout(async () => {
+                    delete targetTimers[nodeId];
+                    try {
+                        await api.setSlideTarget(nodeId, target);
+                    } catch (e) {
+                        console.error(`Failed to save the slide target for node ${nodeId}`, e);
+                    }
+                }, 500);
+            },
         }),
         {
             name: 'workbench-storage', // unique name
@@ -220,3 +263,59 @@ function projectLoadFailed(set: (s: Partial<AppState>) => void) {
 
 // Keep track of timeouts outside the store to avoid state churn
 const saveTimeouts: Record<string, ReturnType<typeof setTimeout>> = {};
+const planTimers: Record<string, ReturnType<typeof setTimeout>> = {};
+const targetTimers: Record<string, ReturnType<typeof setTimeout>> = {};
+const planBusy: Record<string, boolean> = {};
+const planAgain: Record<string, boolean> = {};
+
+const planSavePending = (nodeId: string) => !!planTimers[nodeId] || !!planBusy[nodeId];
+
+type Setter = (fn: (s: AppState) => Partial<AppState>) => void;
+
+function planMessage(set: Setter, nodeId: string, message: string | null) {
+    set((s) => {
+        const next = { ...s.planMessages };
+        if (message) next[nodeId] = message; else delete next[nodeId];
+        return { planMessages: next };
+    });
+}
+
+// Saves the section's slides as they are now. One request at a time per section; a change made while one is out
+// goes in the next request, with the rev the first one returned.
+async function savePlans(nodeId: string, set: Setter, get: () => AppState) {
+    if (planBusy[nodeId]) { planAgain[nodeId] = true; return; }
+    planBusy[nodeId] = true;
+    try {
+        const view = get().structure.find(n => n.id === nodeId)?.slide_plans;
+        if (!view) return;
+        const answer = await api.saveSlides(nodeId, view.rev, view.plans);
+        planMessage(set, nodeId, null);
+        set((s) => ({
+            structure: s.structure.map(n => n.id === nodeId && n.slide_plans
+                ? { ...n, content_markdown: answer.content_markdown, slide_plans: { ...n.slide_plans, rev: answer.rev } }
+                : n),
+        }));
+    } catch (e) {
+        const { status, detail } = httpError(e);
+        const problems = (detail as { problems?: string[] } | undefined)?.problems;
+        if (status === 409) {
+            // Changed elsewhere: take the stored version, and drop what was waiting to go on top of it.
+            if (planTimers[nodeId]) { clearTimeout(planTimers[nodeId]); delete planTimers[nodeId]; }
+            planAgain[nodeId] = false;
+            planBusy[nodeId] = false;
+            planMessage(set, nodeId, 'This section changed elsewhere; reloaded.');
+            await get().fetchStructure();
+        } else if (status === 422 && Array.isArray(problems)) {
+            planMessage(set, nodeId, `The slides could not be saved: ${problems.join('; ')}`);
+        } else {
+            planMessage(set, nodeId, 'The slides could not be saved. Your changes are still on this page; try again.');
+            console.error(`[AutoSave] Failed to save slides for node ${nodeId}`, e);
+        }
+    } finally {
+        planBusy[nodeId] = false;
+        if (planAgain[nodeId]) {
+            planAgain[nodeId] = false;
+            void savePlans(nodeId, set, get);
+        }
+    }
+}

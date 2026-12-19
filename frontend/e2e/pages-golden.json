@@ -1,0 +1,99 @@
+{
+  "capacities": {
+    "blank": {
+      "chars_per_line": 70,
+      "figures": 1,
+      "lines": 8,
+      "purpose": "free text on an empty layout",
+      "table_rows": 8,
+      "words": 120
+    },
+    "content_caption": {
+      "chars_per_line": 60,
+      "figures": 1,
+      "lines": 3,
+      "purpose": "a figure or table with a short caption",
+      "table_rows": 3,
+      "words": 40
+    },
+    "documentary": {
+      "chars_per_line": null,
+      "figures": 1,
+      "lines": 5,
+      "purpose": "a titled run of bullets, optionally with one figure",
+      "table_rows": null,
+      "words": null
+    },
+    "grid": {
+      "chars_per_line": 30,
+      "figures": 1,
+      "lines": 4,
+      "purpose": "several short points laid out as a grid",
+      "table_rows": 4,
+      "words": 40
+    },
+    "hero": {
+      "chars_per_line": 40,
+      "figures": 1,
+      "lines": 2,
+      "purpose": "one statement or image",
+      "table_rows": 0,
+      "words": 25
+    },
+    "split": {
+      "chars_per_line": 40,
+      "figures": 1,
+      "lines": 6,
+      "purpose": "text on one side and a figure on the other",
+      "table_rows": 6,
+      "words": 80
+    },
+    "table": {
+      "chars_per_line": 80,
+      "figures": 1,
+      "lines": 10,
+      "purpose": "a table with a little text around it",
+      "table_rows": 8,
+      "words": 150
+    }
+  },
+  "cases": {
+    "[{\"content_markdown\":\"- Check the rim for wobble\\n- Clamp the wheel in the truing stand\\n- Find the spoke nearest the wobble\\n- Tighten it a quarter turn\\n- Spin and check again\\n- Repeat for the next spoke\\n- Release the stand and test ride\",\"id\":\"sec-wheels/1\",\"origin\":\"synthesized\",\"slide_type\":\"documentary\",\"source_slide_ids\":[\"bike_p3\",\"bike_p4\"],\"title\":\"Truing a Wheel\"}]": {
+      "name": "long-wheel",
+      "pages": [
+        {
+          "body": "- Check the rim for wobble\n- Clamp the wheel in the truing stand\n- Find the spoke nearest the wobble\n- Tighten it a quarter turn\n- Spin and check again",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "sec-wheels/1:1",
+          "plan_id": "sec-wheels/1",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "documentary",
+          "sources": [
+            "bike_p3",
+            "bike_p4"
+          ],
+          "title": "Truing a Wheel"
+        },
+        {
+          "body": "- Repeat for the next spoke\n- Release the stand and test ride",
+          "continued": true,
+          "figure": null,
+          "notes": "",
+          "page_id": "sec-wheels/1:2",
+          "plan_id": "sec-wheels/1",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "documentary",
+          "sources": [
+            "bike_p3",
+            "bike_p4"
+          ],
+          "title": "Truing a Wheel (cont.)"
+        }
+      ]
+    }
+  }
+}
