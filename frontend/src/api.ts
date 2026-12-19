@@ -114,9 +114,10 @@ export interface TargetDraftNode {
     slides_synthesized?: number | null; // slides the last synthesis was sent
     slides_left_out?: number; // slides the last synthesis left out, weakest first
     split_candidate?: boolean; // more slides than one synthesis call is sent
+    synthesis_slide_cap?: number | null; // the most source slides one synthesis call is sent
     content_markdown?: string; // Synthesized markdown content
     slide_plans?: SlidePlansView | null; // the slides this section is paginated into (null for the project root)
-    slide_target?: number | null; // how many slides synthesis aims for (null: one per source slide sent)
+    slide_target?: number | null; // how many slides synthesis aims for (null: one per source slide, up to synthesis_slide_cap)
 
     // Suggestion fields
     is_suggestion?: boolean;

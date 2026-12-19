@@ -203,11 +203,12 @@ test('P9: when the section was changed elsewhere, the page reloads it and says s
     expect(storedPlans(fake)[0].content_markdown).toBe('Theirs, saved elsewhere.');
 });
 
-test('P10: the Slides stepper starts at the slides that will be sent, and saves the number and its reset', async ({ page, fake }) => {
+test('P10: the Slides stepper starts at the source-slide count, and saves the number and its reset', async ({ page, fake }) => {
     fake.node(SEC.wheels).content_markdown = 'Some text.';
     await openApp(page);
     const stepper = section(page, SEC.wheels).getByTestId('slide-target');
     await expect(stepper).toHaveValue('2');
+    await expect(section(page, SEC.wheels).getByTestId('slide-target-cap')).toHaveCount(0); // 2 sources, under the cap
     expect(fake.callsTo('PUT', '/draft/node/slide-target')).toEqual([]);
 
     await stepper.fill('5');
@@ -217,6 +218,16 @@ test('P10: the Slides stepper starts at the slides that will be sent, and saves 
     await section(page, SEC.wheels).getByRole('button', { name: 'reset' }).click();
     await expect.poll(() => fake.node(SEC.wheels).slide_target, { timeout: 4_000 }).toBeNull();
     await expect(stepper).toHaveValue('2');
+});
+
+test('P12: with more source slides than the synthesis cap, the stepper starts at the cap and shows it', async ({ page, fake }) => {
+    fake.cap = 1;
+    fake.node(SEC.wheels).content_markdown = 'Some text.';
+    await openApp(page);
+    const wheels = section(page, SEC.wheels);
+    await expect(wheels.getByTestId('slide-target')).toHaveValue('1');
+    await expect(wheels.getByTestId('slide-target-cap')).toHaveText('cap 1');
+    expect(fake.callsTo('PUT', '/draft/node/slide-target')).toEqual([]);
 });
 
 test('P11: a card whose text will not fit one slide says how many slides it continues on', async ({ page, fake }) => {
