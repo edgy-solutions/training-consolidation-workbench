@@ -27,6 +27,19 @@ const titles = (page: import('@playwright/test').Page) =>
 const storedPlans = (fake: FakeApi) => fake.node(SEC.wheels).slide_plans_stored?.plans ?? [];
 const slidePuts = (fake: FakeApi) => fake.callsTo('PUT', '/draft/node/slides').length;
 
+// The editor and the browser each keep a cursor, and a test can move faster than they agree. Two waits keep a
+// keyboard test honest (a person never types fast enough to need them):
+// - after a click, ProseMirror copies its own cursor back to the page in a zero-delay timer, undoing any key pressed
+//   before it runs; a zero-delay timer started now runs after it.
+// - after a key moves the cursor, the editor learns of it from the browser's selectionchange event, some time later,
+//   and a re-render in between (a capacity answer arriving, say) puts the page's cursor back to the editor's, losing
+//   the key. So the keys are pressed again until the editor's own cursor (tiptap keeps the editor on its element) is
+//   where they put it.
+const afterClick = (page: import('@playwright/test').Page) => page.evaluate(() => new Promise(r => setTimeout(r, 0)));
+const editorCursor = (card: import('@playwright/test').Locator) =>
+    card.locator('.ProseMirror').evaluate(el => (el as HTMLElement & { editor: { state: { selection: { from: number } } } })
+        .editor.state.selection.from);
+
 test('P1: an old section opens as one card with its text and its slides, and nothing is saved', async ({ page, fake }) => {
     const node = fake.node(SEC.wheels);
     node.content_markdown = 'Tighten each spoke a quarter turn at a time.';
@@ -54,10 +67,11 @@ test('P2: Ctrl+Shift+Enter splits the text at the cursor into two cards that bot
     await expect(cards(page)).toHaveCount(1);
 
     await cards(page).getByText('First paragraph.').click();
-    await page.keyboard.press('End');
-    // The editor learns of a cursor move from the browser's selectionchange event, which comes a moment later.
-    // A person never presses the next key that fast; without this pause the split sees the old cursor.
-    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => r(null))));
+    await afterClick(page);
+    await expect(async () => {
+        await page.keyboard.press('End');
+        expect(await editorCursor(cards(page))).toBe(17); // the end of "First paragraph."
+    }).toPass({ timeout: 5_000 });
     await page.keyboard.press('Control+Shift+Enter');
 
     await expect(cards(page)).toHaveCount(2);
@@ -82,8 +96,12 @@ test('P3: "Split here" cuts a paragraph where the cursor is', async ({ page, fak
     await openApp(page);
 
     await cards(page).getByText('Alpha beta gamma.').click();
-    await page.keyboard.press('Home');
-    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+    await afterClick(page);
+    await expect(async () => {
+        await page.keyboard.press('Home');
+        for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+        await expect.poll(() => editorCursor(cards(page)), { timeout: 500 }).toBe(6); // after "Alpha"
+    }).toPass({ timeout: 5_000 });
     await cards(page).getByRole('button', { name: 'Split here' }).click();
 
     await expect(cards(page)).toHaveCount(2);
