@@ -9,7 +9,7 @@ import clsx from 'clsx';
 import { marked } from 'marked';
 import { useResolvedMarkdown } from '../assetPlaceholders';
 import { SlidePreview } from './SlidePreview';
-import type { LayoutArchetype } from './LayoutContext';
+import { courseRows, framesFor } from '../previewPages';
 import { toast } from 'sonner';
 
 // Own component so the placeholder-resolving hook is legal inside the node map
@@ -48,7 +48,8 @@ export const SlideInspector: React.FC = () => {
     const heatmapMode = useAppStore(state => state.heatmapMode);
     const searchQuery = useAppStore(state => state.searchQuery);
     const heatmapData = useAppStore(state => state.heatmapData);
-    const nodeContentJson = useAppStore(state => state.nodeContentJson);
+    const pages = useAppStore(state => state.pages);
+    const livePages = useAppStore(state => state.livePages);
 
     const [slide, setSlide] = useState<SourceSlide | null>(null);
     const [loading, setLoading] = useState(false);
@@ -206,10 +207,11 @@ export const SlideInspector: React.FC = () => {
     // Render Logic
     // Case 1: Viewing a synthesized node (show ALL nodes)
     if (activeNodeId && !activeSlideId) {
-        // Filter for nodes that have content (or are the active one) and sort by order
+        // The sections that have pages (or are the active one), in outline order. Frames come from the api's pages.
         const synthesizedNodes = structure
-            .filter(n => n.content_markdown || n.id === activeNodeId) // Show active even if empty? Maybe just those with content
+            .filter(n => framesFor(n.id, pages, livePages).length > 0 || n.id === activeNodeId)
             .sort((a, b) => (a.order || 0) - (b.order || 0));
+        const course = courseRows(pages, synthesizedNodes.map(n => n.id), livePages);
 
         return (
             <div className="h-full flex flex-col bg-white">
@@ -263,6 +265,8 @@ export const SlideInspector: React.FC = () => {
                         {synthesizedNodes.map((node, index) => (
                             <div
                                 key={node.id}
+                                data-testid="preview-section"
+                                data-section-id={node.id}
                                 ref={el => { nodeRefs.current[node.id] = el; }}
                                 className={clsx(
                                     "bg-white rounded-lg shadow-sm p-3 transition-all duration-300",
@@ -273,48 +277,63 @@ export const SlideInspector: React.FC = () => {
                                     <span>Section {index + 1}: {node.title}</span>
                                     <span className="text-[9px] font-normal bg-slate-100 px-1.5 py-0.5 rounded">{node.target_layout || 'documentary'}</span>
                                 </div>
-                                <div className="aspect-[16/9] bg-slate-50 rounded overflow-hidden border border-slate-100">
-                                    <SlidePreview
-                                        tiptapContent={nodeContentJson[node.id] || null}
-                                        markdown={node.content_markdown}
-                                        layoutArchetype={(node.target_layout as LayoutArchetype) || 'documentary'}
-                                        title={node.title}
-                                    />
+                                <div className="space-y-3">
+                                    {framesFor(node.id, pages, livePages).length === 0 && (
+                                        <div className="text-center text-slate-400 text-xs italic py-4">(No pages yet)</div>
+                                    )}
+                                    {framesFor(node.id, pages, livePages).map(page => (
+                                        <div key={page.page_id} data-testid="page-frame" data-page-id={page.page_id} data-slide-type={page.slide_type ?? 'documentary'}>
+                                            <div className="flex items-center justify-between text-[10px] text-slate-500 mb-1">
+                                                <span data-testid="page-title" className="font-medium truncate">{page.title}</span>
+                                                {page.continued && (
+                                                    <span data-testid="continued" className="ml-2 shrink-0 bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded">continued</span>
+                                                )}
+                                            </div>
+                                            <div className="aspect-[16/9] bg-slate-50 rounded overflow-hidden border border-slate-100">
+                                                <SlidePreview
+                                                    markdown={page.body}
+                                                    figure={page.figure}
+                                                    layoutArchetype={page.slide_type ?? 'documentary'}
+                                                    title={page.title}
+                                                />
+                                            </div>
+                                        </div>
+                                    ))}
                                 </div>
                             </div>
                         ))}
                     </div>
                 )}
 
-                {/* Course Preview Mode - Markdown Content List */}
+                {/* Course Preview Mode - the deck's pages, one row each, in export order */}
                 {inspectorViewMode === 'course' && (
-                    <div className="flex-1 overflow-y-auto bg-slate-50 p-4 space-y-6 custom-scrollbar">
-                        {synthesizedNodes.length === 0 && (
+                    <div className="flex-1 overflow-y-auto bg-slate-50 p-4 space-y-3 custom-scrollbar">
+                        {course.problems.length > 0 && (
+                            <div data-testid="course-problems" className="text-[11px] text-slate-400">{course.problems.join('; ')}</div>
+                        )}
+                        {course.rows.length === 0 && (
                             <div className="text-center text-slate-400 text-xs mt-10 italic">
                                 No synthesized content to display.
                             </div>
                         )}
 
-                        {synthesizedNodes.map((node, index) => (
+                        {course.rows.map(page => (
                             <div
-                                key={node.id}
-                                ref={el => { nodeRefs.current[node.id] = el; }}
-                                className={clsx(
-                                    "bg-white border rounded-lg shadow-sm p-6 transition-all duration-500",
-                                    node.id === activeNodeId ? "ring-2 ring-teal-600 shadow-md" : "border-slate-200 opacity-80 hover:opacity-100"
-                                )}
+                                key={page.page_id}
+                                data-testid="deck-page"
+                                data-page-id={page.page_id}
+                                className="bg-white border border-slate-200 rounded-lg shadow-sm p-4"
                             >
-                                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-3 border-b border-slate-100 pb-2 flex justify-between">
-                                    <span>Section {index + 1}: {node.title}</span>
-                                    {node.id === activeNodeId && <span className="text-teal-600">Active</span>}
+                                <div className="text-[10px] text-slate-400 mb-2 border-b border-slate-100 pb-2 flex items-center gap-2">
+                                    <span data-testid="deck-page-title" className="font-bold text-slate-600 uppercase tracking-wider truncate">{page.title}</span>
+                                    <span data-testid="deck-page-role" className="bg-slate-100 px-1.5 py-0.5 rounded">{page.role}</span>
+                                    {page.slide_type && <span className="bg-slate-100 px-1.5 py-0.5 rounded">{page.slide_type}</span>}
+                                    {page.continued && <span data-testid="deck-page-continued" className="bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded">continued</span>}
                                 </div>
-
-                                {node.content_markdown ? (
-                                    <ResolvedMarkdown markdown={node.content_markdown} />
+                                {page.body ? (
+                                    <ResolvedMarkdown markdown={page.body} />
                                 ) : (
-                                    <div className="text-center text-slate-300 text-xs italic py-4">
-                                        (Content pending...)
-                                    </div>
+                                    <div className="text-slate-300 text-xs italic">(empty)</div>
                                 )}
                             </div>
                         ))}

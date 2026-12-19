@@ -17,7 +17,7 @@ const PROJECT_ID = FAKE ? PROJECT : process.env.SMOKE_PROJECT_ID?.trim();
 // Not here, on purpose: /search/concepts (a vector search) and every route that is not a GET.
 const READS: RegExp[] = [
     /^\/healthz$/,
-    /^\/draft\/(list|structure\/[^/]+|concepts\/[^/]+|reviewers\/[^/]+)$/,
+    /^\/draft\/(list|structure\/[^/]+|concepts\/[^/]+|reviewers\/[^/]+|pages\/[^/]+)$/, // pages: what the preview draws (0.1.18)
     /^\/synthesis\/preview\/[^/]+$/,
     /^\/source\/(tree|filters|resolve-image-url|formula\.png)$/,
     /^\/source\/(slide|embedded-images|fixture-asset|graph\/concept)\/[^/]+$/,
@@ -106,6 +106,11 @@ test('B: opening a project writes nothing and shows what 0.1.15 to 0.1.17 fixed 
         localStorage.setItem('workbench-storage', JSON.stringify({ state: { discipline: '', projectId: id }, version: 1 }));
     }, [PROJECT_ID!, origin] as const);
 
+    // The page asks for the pages a moment after the structure; listen from the start.
+    const pagesResponse = page.waitForResponse(
+        r => r.request().method() === 'GET' && r.url().endsWith(`/draft/pages/${PROJECT_ID}`),
+        { timeout: test.info().timeout - 30_000 }).catch(() => null);
+
     let nodes: Array<FakeNode & { content_markdown?: string | null; slide_plans?: { stored: boolean } | null }> = [];
     await test.step('the project opens', async () => {
         const opened = page.waitForResponse(
@@ -136,6 +141,37 @@ test('B: opening a project writes nothing and shows what 0.1.15 to 0.1.17 fixed 
         }
         await page.waitForTimeout(2_000); // a save would come about a second after loading
         expect.soft(writes.filter(w => /\/draft\/node\/(content|slides)$/.test(w)), 'writes of section text while opening').toEqual([]);
+    });
+
+    await test.step('the spatial preview draws one frame per page the api paginated (0.1.18)', async () => {
+        const res = await pagesResponse;
+        if (!res || res.status() === 404) {
+            test.info().annotations.push({ type: 'not checked', description: 'the api has no GET /draft/pages (older than 0.1.18)' });
+            return;
+        }
+        expect(res.status(), 'the api answered GET /draft/pages').toBe(200);
+        const answer: { sections: Record<string, unknown[]> } = await res.json();
+        const withPages = Object.entries(answer.sections).filter(([, pages]) => pages.length > 0);
+        if (!withPages.length) {
+            test.info().annotations.push({ type: 'not checked', description: 'the api sent no pages for this project' });
+            return;
+        }
+        // Opening the preview changes what the page shows, nothing it stores.
+        // Only a section that holds text has the button; take the first such section with pages.
+        const buttons = withPages.map(([id]) => page.locator(`#section-${id}`).getByRole('button', { name: /View Spatial Preview/ }));
+        let opener = null;
+        for (const b of buttons) if (await b.count()) { opener = b; break; }
+        if (!opener) {
+            test.info().annotations.push({ type: 'not checked', description: 'no section with pages offers the spatial preview' });
+            return;
+        }
+        await opener.click();
+        await expect(page.getByText('Spatial Slide Preview')).toBeVisible();
+        for (const [id, pages] of withPages) {
+            const title = nodes.find(n => n.id === id)?.title ?? id;
+            await expect.soft(page.locator(`[data-testid=preview-section][data-section-id="${id}"]`).getByTestId('page-frame'),
+                `section "${title}" has one frame per page`).toHaveCount(pages.length);
+        }
     });
 
     await test.step('each section whose text holds a table shows a table (fixed in 0.1.17)', async () => {

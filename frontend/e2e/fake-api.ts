@@ -39,8 +39,17 @@ export interface FakePlan {
 }
 
 // What the api's real pagination answered for the plan lists the tests send (scripts/e2e_pages_golden.py writes it).
-interface Golden { capacities: Record<string, unknown>; cases: Record<string, { pages: unknown[] }> }
+// `cases` is keyed by the plan list; `projects` holds the exact GET /draft/pages answer for the untouched e2e world.
+interface PagesAnswer { sections: Record<string, Record<string, unknown>[]>; deck: unknown[] | null; problems: string[]; capacities: unknown }
+interface Golden {
+    capacities: Record<string, unknown>;
+    cases: Record<string, { name: string; pages: Record<string, unknown>[] }>;
+    projects: Record<string, PagesAnswer>;
+}
 const GOLDEN: Golden = JSON.parse(readFileSync(new URL('./pages-golden.json', import.meta.url), 'utf8'));
+// The key of each world section's own initial plans ("world:<section id>" cases): a section is untouched while it still has them.
+const WORLD_KEY: Record<string, string> = Object.fromEntries(
+    Object.entries(GOLDEN.cases).filter(([, c]) => c.name.startsWith('world:')).map(([k, c]) => [c.name.slice('world:'.length), k]));
 
 /** The key of a plan list in the golden file: JSON with the keys sorted, no spaces. */
 export function canonicalJson(v: unknown): string {
@@ -57,6 +66,14 @@ export function joinedMarkdown(sectionTitle: string, plans: FakePlan[]): string 
         const content = (p.content_markdown || '').trimEnd();
         return p.title ? `## ${p.title}\n\n${content}` : content;
     }).join('\n\n');
+}
+
+/** Test scaffolding only, for a plan list the golden file does not hold: one page per plan, nothing continued. */
+function scaffoldPages(plans: FakePlan[], sectionId: string | null) {
+    return plans.map(p => ({
+        page_id: `${p.id}:1`, role: 'concept', title: p.title, body: p.content_markdown, slide_type: p.slide_type,
+        plan_id: p.id, section_id: sectionId, figure: null, sources: p.source_slide_ids, notes: '', continued: false,
+    }));
 }
 
 export interface FakeCourse { id: string; name: string; unit: string; slideCount: number; concept: string }
@@ -146,6 +163,38 @@ export class FakeApi {
         const plans = [{ id: `${n.id}/1`, title: n.title || '', slide_type: layout, content_markdown: n.content_markdown || '',
             source_slide_ids: [...n.source_refs], origin: 'synthesized' }];
         return { ...out, slide_plans: { rev: 0, plans, notice: null, stored: false } };
+    }
+
+    /**
+     * GET /draft/pages/{project}: the pages of every leaf section, and the deck's.
+     * A section still on its initial plans answers the golden project's pages for it; one whose plans are in the golden
+     * cases answers those; any other gets one page per plan (scaffolding, below). The deck is the golden deck while every
+     * section is untouched (a section's own text is the only thing the tests change); otherwise it is null, with a problem.
+     * Pagination is not done here: every page comes from the real api through pages-golden.json.
+     */
+    private pagesOf(rootId: string) {
+        const nodes = this.projectOf(rootId);
+        if (nodes.length === 0 || !nodes.some(n => n.id === rootId)) throw new Refusal(404, 'no such project');
+        const live = nodes.filter(n => n.id !== rootId && !n.is_unassigned);
+        const leaves = live.filter(n => !live.some(k => k.parent_id === n.id));
+        const world = GOLDEN.projects[rootId];
+        const sections: Record<string, unknown[]> = {};
+        let untouched = !!world && leaves.length === Object.keys(world.sections).length;
+        for (const n of leaves) {
+            const plans = (this.withPlans(n) as { slide_plans: { plans: FakePlan[] } }).slide_plans.plans;
+            const key = canonicalJson(plans);
+            if (world && WORLD_KEY[n.id] === key && world.sections[n.id]) {
+                sections[n.id] = world.sections[n.id];
+                continue;
+            }
+            untouched = false;
+            const hit = GOLDEN.cases[key];
+            sections[n.id] = hit ? hit.pages.map(p => ({ ...p, section_id: n.id })) : scaffoldPages(plans, n.id);
+        }
+        if (untouched) return clone(world);
+        return {
+            sections, deck: null, problems: ['e2e fake: deck pages only for the untouched world'], capacities: GOLDEN.capacities,
+        };
     }
 
     private projectOf(rootId: string) {
@@ -296,12 +345,10 @@ export class FakeApi {
             const plans = body.plans as FakePlan[];
             const hit = GOLDEN.cases[canonicalJson(plans)];
             // Test scaffolding only: a plan list the golden file does not hold is one page per plan.
-            const pages = hit ? hit.pages : plans.map(p => ({
-                page_id: `${p.id}:1`, role: 'concept', title: p.title, body: p.content_markdown, slide_type: p.slide_type,
-                plan_id: p.id, section_id: null, figure: null, sources: p.source_slide_ids, notes: '', continued: false,
-            }));
+            const pages = hit ? hit.pages : scaffoldPages(plans, null);
             return { pages, capacities: GOLDEN.capacities };
         }
+        if ((m = path.match(/^\/draft\/pages\/(.+)$/)) && method === 'GET') return this.pagesOf(m[1]);
         if (key === 'POST /draft/unplaced/resolve') return this.resolve(body);
         if (key === 'POST /draft/unplaced/suggest') {
             const park = this.node(body.node_id);

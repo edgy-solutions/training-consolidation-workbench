@@ -1,76 +1,17 @@
 // Shared set-up: an invented workshop project, the fake api, and the few gestures the tests repeat.
-// Everything here is made up for the tests (bread, bicycles, houseplants).
+// Everything here is made up for the tests (bread, bicycles, houseplants). The world's data lives in world-data.ts.
 import { test as base, expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { FakeApi } from './fake-api';
-import type { FakeNode } from './fake-api';
+import { COURSES, workshopOutline } from './world-data';
 
-export const PROJECT = 'proj-home';
-// The page opens the project with this title when it remembers none (no discipline chosen).
-export const PROJECT_TITLE = 'Unified All Standard';
-
-export const SEC = {
-    intro: 'sec-intro',
-    safety: 'sec-safety',
-    wheels: 'sec-wheels',
-    dough: 'sec-dough',
-    rest: 'sec-dough-rest',
-    shape: 'sec-dough-shape',
-    park: 'sec-park',
-} as const;
-
-export const TITLE: Record<string, string> = {
-    [SEC.intro]: 'Welcome to the Workshop',
-    [SEC.safety]: 'Sharp Tools and Hot Ovens',
-    [SEC.wheels]: 'Truing a Wheel',
-    [SEC.dough]: 'Mixing and Kneading',
-    [SEC.rest]: 'Resting the Dough',
-    [SEC.shape]: 'Shaping Loaves',
-    [SEC.park]: 'Unassigned / For Review',
-};
-
-export const REASON = {
-    bake_p7: 'Shares the kneading terms with that section.',
-    bike_p5: 'Mentions spoke tension, like that section.',
-    plant_p2: 'No section covers watering schedules.',
-} as const;
-
-const sec = (id: string, extra: Partial<FakeNode>): FakeNode => ({
-    id, title: TITLE[id], parent_id: PROJECT, source_refs: [], status: 'draft', section_type: 'technical', level: 1, ...extra,
-});
-
-/** The outline most tests open. The api lists the two sub-sections against their `order`. */
-export function workshopOutline(): FakeNode[] {
-    return [
-        { id: PROJECT, title: PROJECT_TITLE, parent_id: null, source_refs: [], status: 'draft' },
-        sec(SEC.intro, { section_type: 'introduction', source_refs: ['bake_p1'] }),
-        sec(SEC.wheels, { source_refs: ['bike_p3', 'bike_p4'] }),
-        sec(SEC.dough, { source_refs: ['bake_p2', 'bake_p3', 'bake_p4'], also_relevant_ids: ['bike_p1', 'bike_p2'] }),
-        sec(SEC.rest, { parent_id: SEC.dough, level: 2, order: 2, source_refs: ['bake_p6'] }),
-        sec(SEC.shape, { parent_id: SEC.dough, level: 2, order: 1, source_refs: ['bake_p5'] }),
-        sec(SEC.safety, { section_type: 'mandatory_safety', source_refs: ['plant_p1'] }),
-        sec(SEC.park, {
-            section_type: undefined, is_unassigned: true,
-            source_refs: ['bake_p7', 'bike_p5', 'plant_p2'],
-            unplaced: [
-                { slide_id: 'bake_p7', section_id: SEC.dough, section_title: TITLE[SEC.dough], kind: 'suggested', reason: REASON.bake_p7 },
-                { slide_id: 'bike_p5', section_id: SEC.wheels, section_title: TITLE[SEC.wheels], kind: 'suggested', reason: REASON.bike_p5 },
-                { slide_id: 'plant_p2', section_id: null, section_title: null, kind: 'none', reason: REASON.plant_p2 },
-            ],
-            dismissed: [],
-        }),
-    ];
-}
+export { PROJECT, PROJECT_TITLE, SEC, TITLE, REASON, COURSES, workshopOutline, previewOutline, worldData } from './world-data';
 
 export const test = base.extend<{ fake: FakeApi; alerts: string[] }>({
     // Installed for every test, asked for or not: without it the page has no api and no config.
     fake: [async ({ page }, use) => {
         const fake = new FakeApi();
-        fake.courses = [
-            { id: 'bake', name: 'Bread Baking Basics', unit: 'Weekend Workshops', slideCount: 8, concept: 'Sourdough' },
-            { id: 'bike', name: 'Bicycle Repair at Home', unit: 'Weekend Workshops', slideCount: 6, concept: 'Derailleur' },
-            { id: 'plant', name: 'Houseplant Care', unit: 'Weekend Workshops', slideCount: 4, concept: 'Repotting' },
-        ];
+        fake.courses = structuredClone(COURSES);
         fake.nodes = workshopOutline();
         await fake.install(page);
         await use(fake);

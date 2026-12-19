@@ -86,6 +86,13 @@ export interface Page {
     notes?: string;
 }
 
+/** GET /draft/pages: the pages the api paginates a project into, as the preview and the export both make them. */
+export interface PagesView {
+    sections: Record<string, Page[]>; // by leaf section id
+    deck: Page[] | null; // the whole deck's pages in order; null when the deck cannot be built (see problems)
+    problems: string[];
+}
+
 export interface Capacity {
     lines: number;
     chars_per_line: number | null;
@@ -455,6 +462,10 @@ export const api = {
     setSlideTarget: async (nodeId: string, slideTarget: number | null) => {
         const res = await axios.put(`${API_URL}/draft/node/slide-target`, { node_id: nodeId, slide_target: slideTarget });
         return res.data;
+    },
+    getDraftPages: async (projectId: string) => {
+        const res = await axios.get<PagesView & { capacities: Record<string, Capacity> }>(`${API_URL}/draft/pages/${projectId}`);
+        return { sections: res.data.sections ?? {}, deck: res.data.deck ?? null, problems: res.data.problems ?? [] } as PagesView;
     },
     paginate: async (plans: SlidePlan[], defaultType?: SlideType) => {
         const res = await axios.post<{ pages: Page[]; capacities: Record<string, Capacity> }>(

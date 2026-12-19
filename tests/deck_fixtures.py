@@ -51,9 +51,43 @@ def long_course():
     return course
 
 
+WORLD_JSON = ROOT.parent / "frontend" / "e2e" / "world.json"
+
+
+def world_json():
+    """The end-to-end world (invented: bread and bicycles), as frontend/e2e/world.json holds it."""
+    return json.loads(WORLD_JSON.read_text(encoding="utf-8"))
+
+
+def world_data():
+    """The world in the shape build_course takes: {project, nodes}. The project root is not a node; the project's
+    decks are the world's source courses. Its slides have no images, so its pages have no figures."""
+    w = world_json()
+    nodes = [dict(n, key_concepts=[]) for n in w["outline"] if n["parent_id"] is not None]
+    return {"project": {"id": w["project"]["id"], "title": w["project"]["title"], "deck_ids": [c["id"] for c in w["courses"]]},
+            "nodes": nodes}
+
+
+class WorldLookup:
+    """Deck lookup for the world's source courses: slide `<id>_p<n>` for n = 1..slideCount, each teaching one concept."""
+
+    def deck_slides(self, deck_id):
+        course = next((c for c in world_json()["courses"] if c["id"] == deck_id), None)
+        if course is None:
+            return None
+        return [{"id": f"{deck_id}_p{i}", "course_id": deck_id, "filename": f"{deck_id}.pptx", "number": i,
+                 "teaches": [{"name": f"{course['concept']} {i}", "salience": None, "related_terms": []}]}
+                for i in range(1, course["slideCount"] + 1)]
+
+
+def world_course():
+    d = world_data()
+    return build_course(d["project"], d["nodes"], WorldLookup())
+
+
 # every course the export tests build, for the preview/export parity test: (name, builder, node data or None)
 PARITY_COURSES = [("golden", golden_course, course_data), ("plans", plans_course, plans_course_data),
-                  ("long", long_course, course_data)]
+                  ("long", long_course, course_data), ("world", world_course, world_data)]
 
 
 def resolver():
