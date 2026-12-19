@@ -175,7 +175,7 @@ test('Q7: when the api has no deck, the course view lists the section pages and 
     await page.getByRole('button', { name: 'Course', exact: true }).click();
     await expect(page.getByTestId('course-problems')).toHaveText('e2e fake: deck pages only for the untouched world');
     const rows = page.getByTestId('deck-page');
-    // every leaf section's pages: the six untouched leaves have one each besides the wheels' seven
+    // every leaf section's pages: the four untouched sections have one each, besides the wheels' seven
     await expect(rows).toHaveCount(4 + 7);
     await expect(rows.nth(0)).toBeVisible();
     expect(await rows.evaluateAll(els => els.filter(e => e.getAttribute('data-page-id')?.startsWith('t-')).length)).toBe(7);
