@@ -1,3 +1,4 @@
+import json
 import os
 import jwt
 import requests
@@ -41,6 +42,10 @@ def deck_template_ui_on() -> bool:
 def alignment_review_ui_on() -> bool:
     """The Review entry in the top bar waits on WB_ALIGNMENT_REVIEW_UI=on; the proposal routes never read it."""
     return os.getenv("WB_ALIGNMENT_REVIEW_UI", "").strip().lower() == "on"
+
+def extraction_review_ui_on() -> bool:
+    """The Extraction review entry waits on WB_EXTRACTION_REVIEW_UI=on; the routes answer 404 without it."""
+    return os.getenv("WB_EXTRACTION_REVIEW_UI", "").strip().lower() == "on"
 
 # OAuth2 Scheme
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{KEYCLOAK_URL}/protocol/openid-connect/token")
@@ -213,3 +218,39 @@ def can_configure_templates(subject_id: str) -> bool:
         print("WARN: deck template configuration denied: TOPAZ_DIRECTORY_URL is not set")
         return False
     return _capability_granted("can_configure:deck_template", subject_id)
+
+
+def extraction_review_scopes() -> dict[str, dict]:
+    """EXTRACTION_REVIEW_SCOPES: {"<scope>": {"object": "<directory capability object>", "role": "<role label>"}}.
+    One relation per scope. A malformed value drops everything, a bad entry drops that entry; the WARN names no value."""
+    raw = os.getenv("EXTRACTION_REVIEW_SCOPES", "").strip()
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        parsed = None
+    if not isinstance(parsed, dict):
+        print("WARN: EXTRACTION_REVIEW_SCOPES is not a JSON object; no extraction review scopes")
+        return {}
+    out: dict[str, dict] = {}
+    for scope, entry in parsed.items():
+        obj = entry.get("object") if isinstance(entry, dict) else None
+        role = entry.get("role") if isinstance(entry, dict) else None
+        if (isinstance(scope, str) and scope.strip() and isinstance(obj, str) and obj.strip()
+                and isinstance(role, str) and role.strip()):
+            out[scope] = {"object": obj.strip(), "role": role.strip()}
+        else:
+            print("WARN: an EXTRACTION_REVIEW_SCOPES entry needs a non-blank object and role; entry dropped")
+    return out
+
+
+def review_scopes_for(subject_id: str) -> list[tuple[str, str]]:
+    """(scope, role) for every configured scope whose directory object grants subject_id. Unset directory or a blank
+    subject is a deny. DeciderUnavailable propagates."""
+    url = os.getenv("TOPAZ_DIRECTORY_URL", "").strip()
+    if not url or not subject_id or not subject_id.strip():
+        print("WARN: extraction review denied: TOPAZ_DIRECTORY_URL is not set or the user id is blank")
+        return []
+    return [(scope, e["role"]) for scope, e in extraction_review_scopes().items()
+            if _capability_granted(e["object"], subject_id)]

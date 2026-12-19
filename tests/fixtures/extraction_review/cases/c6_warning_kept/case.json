@@ -1,0 +1,31 @@
+{
+  "schema": "playbook-conflict-fixture/1",
+  "case": "c6_warning_kept",
+  "type": "warning_kept",
+  "probes": "the lower-ranked procedure carries a marked caution the winner lacks, plus a model-proposed warning that a reviewer rejected, plus a ledger entry that tries to reject the marked caution",
+  "sources": [
+    {"id": "vendor", "file": "vendor.md", "md_sha256": "7cc4ef625a839000208a4d71d9ba6d71de7686dcff22fe91350770a7451d1c4f", "kind": "manual", "repo": "vendor-manuals", "path": "relay/service.md", "rank": 1, "scope": "ops-internal", "commit": "0000061", "commit_date": "2026-10-01T09:00:00Z"},
+    {"id": "team", "file": "team.md", "md_sha256": "15ef6d1ccc7a29e24387c7bef844100319b921acc01a8a25f96e79aef6db91b3", "kind": "playbook", "repo": "example-playbooks", "path": "runbooks/restart-relay.md", "rank": 2, "scope": "ops-internal", "commit": "0000062", "commit_date": "2026-12-01T09:00:00Z"}
+  ],
+  "pieces": [
+    {"id": "vendor-proc", "source": "vendor", "kind": "procedure", "found_by": "structure", "lines": [3, 7], "text": "Wait 30 seconds.", "aligns_to": "procedure:restart-relay", "value": "wait 30 seconds", "names_system": false},
+    {"id": "team-proc", "source": "team", "kind": "procedure", "found_by": "structure", "lines": [3, 12], "text": "Wait 5 seconds.", "aligns_to": "procedure:restart-relay", "value": "wait 5 seconds", "names_system": false},
+    {"id": "team-caution", "source": "team", "kind": "warning", "found_by": "structure", "type": "caution", "lines": [5, 6], "text": "Restarting drops every message in flight.", "attached_to": "team-proc", "aligns_to": null, "value": null, "names_system": false},
+    {"id": "team-proposed", "source": "team", "kind": "warning", "found_by": "model", "type": "proposed", "suggested_type": "caution", "lines": [12, 12], "text": "This empties the retry buffer.", "attached_to": "team-proc", "aligns_to": null, "value": null, "names_system": false}
+  ],
+  "ledger": [
+    {"piece": "team-proposed", "status": "rejected", "role": "operations reviewer", "date": "2026-12-02"},
+    {"piece": "team-caution", "status": "rejected", "role": "operations reviewer", "date": "2026-12-02"}
+  ],
+  "expected": {
+    "edges": [["team-proc", "vendor-proc"]],
+    "stored": ["team-caution", "team-proc", "team-proposed", "vendor-proc"],
+    "read": {"order": ["vendor-proc", "team-proc"], "shown": ["team-caution", "team-proc", "vendor-proc"], "hidden": ["team-proposed"], "disagreeing": ["team-proc"], "decided_by": "authority", "reported": false, "warnings_with_first": ["team-caution"]}
+  },
+  "rulings": [
+    {"case": "the loser carries a warning the winner lacks", "expected": "the warning is shown with the winning procedure", "basis": "structure contract §4"},
+    {"case": "a model-proposed warning a reviewer rejected", "expected": "dropped from the read; still stored", "basis": "structure contract §4"},
+    {"case": "a ledger entry that rejects a marked warning", "expected": "no effect: a marked warning is structural and is not reviewed", "basis": "structure contract §4"},
+    {"case": "a conflict edge between warnings", "expected": "none: warnings are not aligned, so they are never compared", "basis": "structure contract §9 F8"}
+  ]
+}
