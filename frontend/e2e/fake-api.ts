@@ -151,7 +151,7 @@ export class FakeApi {
     /** The node as the api lists it: with its slide plans (the one-plan view when none is stored) and slide target. */
     private withPlans(n: FakeNode) {
         const { slide_plans_stored: stored, ...rest } = n;
-        const out: Record<string, unknown> = { ...rest, slide_target: n.slide_target ?? null };
+        const out: Record<string, unknown> = { ...rest, slide_target: n.slide_target ?? null, synthesis_slide_cap: this.cap };
         if (n.parent_id === null) return { ...out, slide_plans: null };
         if (stored) {
             const current = new Set(n.source_refs);

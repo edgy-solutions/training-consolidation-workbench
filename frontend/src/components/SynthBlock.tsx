@@ -267,10 +267,10 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
         }
     };
 
-    // How many slides synthesis will be sent: all of them, unless the api reported the last run left some out.
-    const willSend = node.slides_synthesized && node.slides_left_out && items.length === node.slides_synthesized + node.slides_left_out
-        ? node.slides_synthesized
-        : items.length;
+    // What synthesis aims for when no target is set: one slide per source slide, up to the synthesis cap (ruled 2026-12-19).
+    const cap = node.synthesis_slide_cap ?? null;
+    const capped = cap != null && items.length > cap;
+    const defaultTarget = capped ? cap : items.length;
 
     const handleSynthesize = async () => {
         if (node.content_markdown && plansOf(node).some(p => p.origin === 'edited')
@@ -918,7 +918,7 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
                                                 min={1}
                                                 max={64}
                                                 className="w-12 text-xs border border-slate-200 rounded px-1 py-0.5 bg-white"
-                                                value={node.slide_target ?? willSend}
+                                                value={node.slide_target ?? defaultTarget}
                                                 onChange={(e) => {
                                                     const n = Math.round(Number(e.target.value));
                                                     if (!Number.isFinite(n) || e.target.value === '') return;
@@ -926,6 +926,15 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
                                                 }}
                                             />
                                         </label>
+                                        {capped && (
+                                            <span
+                                                data-testid="slide-target-cap"
+                                                className="text-[10px] text-slate-400"
+                                                title={`One synthesis call is sent at most ${cap} of this section's ${items.length} source slides`}
+                                            >
+                                                cap {cap}
+                                            </span>
+                                        )}
                                         {node.slide_target != null && (
                                             <button
                                                 type="button"
