@@ -68,6 +68,10 @@ class TargetDraftNode(BaseModel):
     level: Optional[int] = 0 # Hierarchy level: 0 = top-level, 1+ = subsection
     created_at: Optional[Any] = None # Creation timestamp
 
+    # Slide plans: the slides the section is paginated into (workbench.slide_plans.plans_view)
+    slide_plans: Optional[Dict[str, Any]] = None
+    slide_target: Optional[int] = None  # null = one output slide per source slide sent
+
 
 class SynthesisRequest(BaseModel):
     target_node_id: str

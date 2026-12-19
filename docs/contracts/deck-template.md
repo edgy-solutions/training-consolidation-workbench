@@ -24,6 +24,8 @@ deck_template: 1                 # this contract's version
 template: standin.pptx           # path relative to this file
 max_bullets_per_slide: 5         # optional; a longer body continues on the next slide
 max_summary_items: 12            # optional; concepts beyond this go in the summary's notes
+capacities:                      # optional; per slide type limits (§2.5)
+  split: {lines: 6, chars_per_line: 40, words: 80, table_rows: 6}
 roles:
   title:
     layout: title                # a layout name in the template
@@ -56,7 +58,7 @@ A role may also carry `layout_index`, which is optional. It is the 0-based posit
 
 ### 2.1 Roles
 
-There are six roles, and each slide in the export has exactly one.
+There are six fixed roles, plus one optional role for each slide type (§2.5); each slide in the export has exactly one.
 
 | Role | One slide per | Required fields | Optional fields |
 |---|---|---|---|
@@ -66,6 +68,7 @@ There are six roles, and each slide in the export has exactly one.
 | `concept-with-figure` | leaf with a figure (its first slide) | `title`, `body`, `image` | `notes` |
 | `summary` | course (after the last leaf), plus continuations (§2.4) | `title`, `body` | |
 | `sources` | course (last slide) | `title`, `body` | |
+| `documentary`, `split`, `grid`, `hero`, `content_caption`, `table`, `blank` (optional) | page of a slide plan of that type (§2.5) | `title`, `body` | `image`, `notes` |
 
 ### 2.2 Fields
 
@@ -94,6 +97,16 @@ The exporter checks the mapping against the template and the course **before wri
 **Nothing falls back,** with one exception. There is no default role or default layout. The exception is a name that several layouts carry, with no `layout_index`: the exporter uses the first of them in template order and warns. A `layout_index` that agrees with `layout` always chooses that layout. Everything else either meets this contract or fails.
 
 **A duplicate layout name is a warning, never a failure.** Corporate templates often reuse a name. The warning names the role, the layout name, how many layouts carry it and the position used; for the no-index case it also says to set `layout_index`. It is printed once per export, and the settings screen shows it when the template is opened and after a save (`warnings` in the settings state). A save is never refused for it. A layout name carried by one layout needs no `layout_index` and gives no warning.
+
+### 2.5 Slide types, capacities and pages
+
+A leaf is a list of slide plans (title, slide type, markdown, source slides). A leaf with none stored is one plan: its title, its body, and the type its `target_layout` names (`documentary` when it names none). One pagination, `src/publishing/pagination.py`, turns plans into pages; the preview and the export both read it, so they agree page for page.
+
+- **Slide types** are `documentary`, `split`, `grid`, `hero`, `content_caption`, `table`, `blank`. A slide type is an optional role: when the mapping has `roles.<type>` (and, for a page with a figure, that role maps `image`), a page of that type uses it. Otherwise the page is `concept-with-figure` or `concept`, as before. A type role is needed only when a page uses it. Its notes default to the notes page.
+- **`capacities`** is an optional top-level key (the version stays 1: it is additive and optional): `{<type>: {lines, chars_per_line, words, table_rows}}`. Defaults per type are built in; `max_bullets_per_slide` sets documentary `lines`. `lines` is a whole number of at least 1, `table_rows` of at least 0, `chars_per_line` and `words` of at least 1 or null. An unknown type, an unknown key or a bad value fails validation.
+- **Measuring.** A type with no `chars_per_line` (documentary) counts lines as §2.4 describes. A type with one wraps: a line costs `ceil(visible length / chars_per_line)` (at least 1), a heading too, and a page stays within `lines` and `words`. A paragraph too long for a page alone is cut by sentence, then by word.
+- **Tables.** Consecutive lines starting with `|` are a table, one line a row. A table that does not fit is cut by rows with its header (and separator row) repeated on every page; `table_rows` caps the body rows of a page. `table_rows: 0` means the type cannot hold a table and its rows paginate as plain lines.
+- **Figures.** The first figure of a plan goes on its first page; each later figure starts a new page at its position. Formulas only: stacked into one figure.
 
 ### 2.4 What the exporter does with the template
 
@@ -147,7 +160,7 @@ The order is the tree, depth-first. Siblings are sorted by `order` ascending; a 
 
 ### 3.4 Figures
 
-- **What a figure is.** A leaf's figure is the first image reference in its `content_markdown`, either `![alt](ref)` or the synthesizer's `{{asset_id}}`. A leaf with more than one image reference fails, because a role holds one image.
+- **What a figure is.** A leaf's figure is the first image reference in its `content_markdown`, either `![alt](ref)` or the synthesizer's `{{asset_id}}`. A role holds one image, so each later image reference starts a new slide at its position (§2.5); formula links alone share one picture.
 - **How a reference is resolved.** The resolver turns a reference into bytes. It accepts:
   - a source-contract image key (`…/images/slide_{n}_img_{k}.png`);
   - a fixture reference (`fixture://images/<id>`, `/source/fixture-asset/<id>`);
@@ -200,7 +213,7 @@ The check reads the written `.pptx` back and compares it with the course. It run
 ## 7. Changing this contract
 
 - **Adding a role or field** is a contract change: bump `deck_template` and update the stand-in and its mapping in the same commit.
-- **Adding an optional key with a default** does not bump `deck_template`: a mapping written before it still validates and means what it meant. `layout_index`, `max_bullets_per_slide` and `max_summary_items` are such keys.
+- **Adding an optional key with a default** does not bump `deck_template`: a mapping written before it still validates and means what it meant. `layout_index`, `max_bullets_per_slide`, `max_summary_items`, `capacities` and the slide type roles are such keys.
 - **A new template** (the customer's included) is a data change: one `.pptx` plus one mapping file, kept wherever that template's owner keeps them.
 
 ## 8. Choosing the template from the settings screen
