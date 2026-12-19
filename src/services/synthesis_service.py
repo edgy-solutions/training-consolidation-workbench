@@ -62,11 +62,13 @@ def capped(slides_content, cap=None, max_chars=SYNTHESIS_CHAR_CAP):
     return kept, len(slides_content) - len(kept)
 
 
-# The rule an unset target follows; gov is asked (#45 item 1) whether it is the count sent (capped) or every source slide.
-def default_slide_target(slide_target, slides_sent) -> int:
-    """The slide target synthesis aims for: the section's own when it is a positive whole number, else the count sent."""
+# An unset target is the section's source-slide count, capped at the synthesis slide cap (ruled 2026-12-19). The
+# editor's Slides stepper shows the same number (SynthBlock.tsx, defaultTarget).
+def default_slide_target(slide_target, source_count, cap) -> int:
+    """The slide target synthesis aims for: the section's own when it is a positive whole number, else its
+    source-slide count, at most `cap`."""
     ok = isinstance(slide_target, int) and not isinstance(slide_target, bool) and slide_target > 0
-    return slide_target if ok else slides_sent
+    return slide_target if ok else min(source_count, cap)
 
 
 def _read_template_mapping():
@@ -93,7 +95,8 @@ RETURN collect(s.id) as slide_ids,
 """
 
 # Synthesis replaces all of a section's plans. The write holds only if the plans and the content are still the
-# ones read (a compare-and-set, as main.SAVE_PLANS_QUERY).
+# ones read before the model was called (a compare-and-set, as main.SAVE_PLANS_QUERY). If a person saved the
+# section in between, their save stays and synthesis reports the conflict (ruled 2026-12-19): it never retries.
 SAVE_SYNTHESIS_QUERY = """
 MATCH (n:TargetNode {id: $id})
 WHERE (($old IS NULL AND n.slide_plans IS NULL) OR n.slide_plans = $old)
@@ -103,7 +106,8 @@ SET n.slide_plans = $plans, n.content_markdown = $content, n.status = 'complete'
 RETURN n.id AS id
 """
 
-SAVE_TRIES = 3
+SAVED_MEANWHILE = ("this section was saved while it was being synthesized. That save was kept; "
+                   "synthesize again to replace it.")
 
 
 def asset_menu(rows) -> Dict[str, List[Dict[str, Any]]]:
@@ -286,7 +290,7 @@ class SynthesisService:
             # 3. Call Synthesizer with Retry Logic
             print(f"Synthesizing content from {len(slides_content)} slides...")
 
-            target = default_slide_target(slide_target, len(slides_content))
+            target = default_slide_target(slide_target, len(slide_ids), synthesis_slide_cap())
             caps = capacities(_read_template_mapping())
             max_retries = 3
             result = None
@@ -347,28 +351,17 @@ class SynthesisService:
 
             # 4. Update Neo4j: replace all the section's plans, if they are still the ones read
             joined = joined_markdown(section_title, plans)
-            for attempt in range(SAVE_TRIES):
-                node = {"id": target_node_id, "title": section_title, "content_markdown": row.get("content_markdown"),
-                        "target_layout": target_layout, "slide_plans": row.get("slide_plans"),
-                        "source_refs": slide_ids}
-                rev = plans_view(node)["rev"]
-                saved = self.neo4j_client.execute_query(SAVE_SYNTHESIS_QUERY, {
-                    "id": target_node_id, "old": row.get("slide_plans") or None,
-                    "old_content": row.get("content_markdown") or "",
-                    "plans": stored_json(rev + 1, joined, plans), "content": joined,
-                    "sent": len(slides_content), "left_out": left_out})
-                if saved:
-                    break
-                print(f"Synthesis save {attempt + 1}/{SAVE_TRIES} found the section changed; reading it again")
-                rows = self.neo4j_client.execute_query(NODE_QUERY, {"id": target_node_id})
-                if not rows:
-                    break
-                row = rows[0]
-            else:
-                saved = None
+            node = {"id": target_node_id, "title": section_title, "content_markdown": row.get("content_markdown"),
+                    "target_layout": target_layout, "slide_plans": row.get("slide_plans"), "source_refs": slide_ids}
+            rev = plans_view(node)["rev"]
+            saved = self.neo4j_client.execute_query(SAVE_SYNTHESIS_QUERY, {
+                "id": target_node_id, "old": row.get("slide_plans") or None,
+                "old_content": row.get("content_markdown") or "",
+                "plans": stored_json(rev + 1, joined, plans), "content": joined,
+                "sent": len(slides_content), "left_out": left_out})
             if not saved:
-                self._update_status(target_node_id, 'error',
-                                    "The section changed while it was being synthesized; try again.")
+                print(f"Synthesis for node {target_node_id} not applied: the section was saved meanwhile")
+                self._update_status(target_node_id, 'error', SAVED_MEANWHILE)
                 return
             print(f"Synthesis complete for node {target_node_id}")
 

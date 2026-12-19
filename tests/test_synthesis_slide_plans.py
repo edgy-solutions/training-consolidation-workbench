@@ -10,7 +10,7 @@ import pytest
 from src.dspy_modules.synthesizer import ContentSynthesizer, SynthesisOutputError, check_slides
 from src.publishing.pagination import PURPOSE, SLIDE_TYPES, capacities
 from src.services.synthesis_service import (NODE_QUERY, SAVE_SYNTHESIS_QUERY, SynthesisService,
-                                            default_slide_target)
+                                            default_slide_target, SAVED_MEANWHILE)
 from src.workbench.slide_plans import MAX_PLANS, joined_markdown, plans_view, stored_json, validate_plans
 
 DECK = "0123456789ab"
@@ -258,7 +258,7 @@ def test_the_rev_is_the_stored_one_plus_one():
     assert json.loads(g.saves[0]["plans"])["rev"] == 5 and g.saves[0]["old"] == old
 
 
-def test_an_unset_target_is_the_count_sent_and_a_set_one_is_passed_on():
+def test_an_unset_target_is_the_source_slide_count_and_a_set_one_is_passed_on():
     for target, want in ((None, 2), (5, 5), (0, 2)):
         synth = StubSynth(good())
         service(Graph({"slide_target": target}), synth).synthesize_node("n1", "go")
@@ -266,10 +266,18 @@ def test_an_unset_target_is_the_count_sent_and_a_set_one_is_passed_on():
         assert set(synth.calls[0]["caps"]) == set(SLIDE_TYPES)
 
 
+def test_an_unset_target_is_capped_at_the_synthesis_slide_cap(monkeypatch):
+    monkeypatch.setenv("WB_SYNTHESIS_SLIDE_CAP", "1")
+    synth = StubSynth(good())
+    service(Graph({"slide_target": None}), synth).synthesize_node("n1", "go")
+    assert synth.calls[0]["target_slides"] == 1
+
+
 def test_default_slide_target():
-    assert default_slide_target(3, 9) == 3
-    assert default_slide_target(None, 9) == 9
-    assert default_slide_target(True, 9) == 9 and default_slide_target(-1, 9) == 9
+    assert default_slide_target(3, 9, 16) == 3
+    assert default_slide_target(None, 9, 16) == 9
+    assert default_slide_target(None, 20, 16) == 16
+    assert default_slide_target(True, 9, 16) == 9 and default_slide_target(-1, 9, 16) == 9
 
 
 def test_an_unusable_answer_is_one_call_and_an_error_with_the_reason():
@@ -295,16 +303,10 @@ def test_a_cited_slide_outside_the_section_fails_with_the_first_problem():
     assert g.saves == [] and "not in this section" in g.statuses[0]["error"]
 
 
-def test_a_missed_compare_and_set_is_read_again_and_retried():
-    g = Graph(save_answers=[[], [{"id": "n1"}]])
-    service(g, StubSynth(good())).synthesize_node("n1", "go")
-    assert len(g.saves) == 2 and g.reads == 2 and g.statuses == []
-
-
-def test_three_misses_fail_with_the_reason(monkeypatch):
-    g = Graph(save_answers=[[], [], []])
+def test_a_save_made_while_synthesis_ran_is_kept_and_the_conflict_reported():
+    g = Graph(save_answers=[[]])  # the compare-and-set finds the section changed since it was read
     synth = StubSynth(good())
     service(g, synth).synthesize_node("n1", "go")
-    assert len(g.saves) == 3 and len(synth.calls) == 1
-    assert g.statuses == [{"id": "n1", "status": "error",
-                           "error": "The section changed while it was being synthesized; try again."}]
+    assert len(g.saves) == 1 and g.reads == 1 and len(synth.calls) == 1  # no re-read, no second write
+    assert g.statuses == [{"id": "n1", "status": "error", "error": SAVED_MEANWHILE}]
+    assert "saved while it was being synthesized" in SAVED_MEANWHILE and "kept" in SAVED_MEANWHILE
