@@ -1,0 +1,156 @@
+{
+  "project": {
+    "id": "proj-home",
+    "title": "Unified All Standard"
+  },
+  "courses": [
+    {
+      "id": "bake",
+      "name": "Bread Baking Basics",
+      "unit": "Weekend Workshops",
+      "slideCount": 8,
+      "concept": "Sourdough"
+    },
+    {
+      "id": "bike",
+      "name": "Bicycle Repair at Home",
+      "unit": "Weekend Workshops",
+      "slideCount": 6,
+      "concept": "Derailleur"
+    },
+    {
+      "id": "plant",
+      "name": "Houseplant Care",
+      "unit": "Weekend Workshops",
+      "slideCount": 4,
+      "concept": "Repotting"
+    }
+  ],
+  "outline": [
+    {
+      "id": "proj-home",
+      "title": "Unified All Standard",
+      "parent_id": null,
+      "source_refs": [],
+      "status": "draft"
+    },
+    {
+      "id": "sec-intro",
+      "title": "Welcome to the Workshop",
+      "parent_id": "proj-home",
+      "source_refs": [
+        "bake_p1"
+      ],
+      "status": "draft",
+      "section_type": "introduction",
+      "level": 1,
+      "content_markdown": "- Bring an apron and a helmet\n- Two benches: one for bread, one for bicycles"
+    },
+    {
+      "id": "sec-wheels",
+      "title": "Truing a Wheel",
+      "parent_id": "proj-home",
+      "source_refs": [
+        "bike_p3",
+        "bike_p4"
+      ],
+      "status": "draft",
+      "section_type": "technical",
+      "level": 1,
+      "content_markdown": "- Check the rim for wobble\n- Tighten the spoke a quarter turn"
+    },
+    {
+      "id": "sec-dough",
+      "title": "Mixing and Kneading",
+      "parent_id": "proj-home",
+      "source_refs": [
+        "bake_p2",
+        "bake_p3",
+        "bake_p4"
+      ],
+      "status": "draft",
+      "section_type": "technical",
+      "level": 1,
+      "also_relevant_ids": [
+        "bike_p1",
+        "bike_p2"
+      ],
+      "content_markdown": "Flour, water and salt make the dough."
+    },
+    {
+      "id": "sec-dough-rest",
+      "title": "Resting the Dough",
+      "parent_id": "sec-dough",
+      "source_refs": [
+        "bake_p6"
+      ],
+      "status": "draft",
+      "section_type": "technical",
+      "level": 2,
+      "order": 2,
+      "content_markdown": "- Cover the bowl\n- Wait an hour"
+    },
+    {
+      "id": "sec-dough-shape",
+      "title": "Shaping Loaves",
+      "parent_id": "sec-dough",
+      "source_refs": [
+        "bake_p5"
+      ],
+      "status": "draft",
+      "section_type": "technical",
+      "level": 2,
+      "order": 1,
+      "content_markdown": "- Fold the edges inward\n- Roll the loaf toward you"
+    },
+    {
+      "id": "sec-safety",
+      "title": "Sharp Tools and Hot Ovens",
+      "parent_id": "proj-home",
+      "source_refs": [
+        "plant_p1"
+      ],
+      "status": "draft",
+      "section_type": "mandatory_safety",
+      "level": 1,
+      "content_markdown": "- Keep fingers clear of the blade\n- Oven mitts on before the door opens"
+    },
+    {
+      "id": "sec-park",
+      "title": "Unassigned / For Review",
+      "parent_id": "proj-home",
+      "source_refs": [
+        "bake_p7",
+        "bike_p5",
+        "plant_p2"
+      ],
+      "status": "draft",
+      "level": 1,
+      "is_unassigned": true,
+      "unplaced": [
+        {
+          "slide_id": "bake_p7",
+          "section_id": "sec-dough",
+          "section_title": "Mixing and Kneading",
+          "kind": "suggested",
+          "reason": "Shares the kneading terms with that section."
+        },
+        {
+          "slide_id": "bike_p5",
+          "section_id": "sec-wheels",
+          "section_title": "Truing a Wheel",
+          "kind": "suggested",
+          "reason": "Mentions spoke tension, like that section."
+        },
+        {
+          "slide_id": "plant_p2",
+          "section_id": null,
+          "section_title": null,
+          "kind": "none",
+          "reason": "No section covers watering schedules."
+        }
+      ],
+      "dismissed": []
+    }
+  ]
+}

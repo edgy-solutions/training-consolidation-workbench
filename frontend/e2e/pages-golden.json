@@ -58,6 +58,84 @@
     }
   },
   "cases": {
+    "[{\"content_markdown\":\"*   Check the rim for wobble\\n    \\n*   Clamp the wheel in the truing stand\\n    \\n*   Find the spoke nearest the wobble\\n    \\n*   Tighten it a quarter turn\\n    \\n*   Spin and check again\\n    \\n*   Repeat for the next spoke\",\"id\":\"sec-wheels/1\",\"origin\":\"edited\",\"slide_type\":\"documentary\",\"source_slide_ids\":[\"bike_p3\",\"bike_p4\"],\"title\":\"Truing a Wheel\"}]": {
+      "name": "wheel-six",
+      "pages": [
+        {
+          "body": "*   Check the rim for wobble\n*   Clamp the wheel in the truing stand\n*   Find the spoke nearest the wobble\n*   Tighten it a quarter turn\n*   Spin and check again",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "sec-wheels/1:1",
+          "plan_id": "sec-wheels/1",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "documentary",
+          "sources": [
+            "bike_p3",
+            "bike_p4"
+          ],
+          "title": "Truing a Wheel"
+        },
+        {
+          "body": "*   Repeat for the next spoke",
+          "continued": true,
+          "figure": null,
+          "notes": "",
+          "page_id": "sec-wheels/1:2",
+          "plan_id": "sec-wheels/1",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "documentary",
+          "sources": [
+            "bike_p3",
+            "bike_p4"
+          ],
+          "title": "Truing a Wheel (cont.)"
+        }
+      ]
+    },
+    "[{\"content_markdown\":\"- Bring an apron and a helmet\\n- Two benches: one for bread, one for bicycles\",\"id\":\"sec-intro/1\",\"origin\":\"synthesized\",\"slide_type\":\"documentary\",\"source_slide_ids\":[\"bake_p1\"],\"title\":\"Welcome to the Workshop\"}]": {
+      "name": "world:sec-intro",
+      "pages": [
+        {
+          "body": "- Bring an apron and a helmet\n- Two benches: one for bread, one for bicycles",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "sec-intro/1:1",
+          "plan_id": "sec-intro/1",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "documentary",
+          "sources": [
+            "bake_p1"
+          ],
+          "title": "Welcome to the Workshop"
+        }
+      ]
+    },
+    "[{\"content_markdown\":\"- Check the rim for wobble\\n- Clamp the wheel in the truing stand\\n- Find the spoke nearest the wobble\\n- Tighten it a quarter turn\\n- Spin and check again\",\"id\":\"sec-wheels/1\",\"origin\":\"synthesized\",\"slide_type\":\"documentary\",\"source_slide_ids\":[\"bike_p3\",\"bike_p4\"],\"title\":\"Truing a Wheel\"}]": {
+      "name": "wheel-five",
+      "pages": [
+        {
+          "body": "- Check the rim for wobble\n- Clamp the wheel in the truing stand\n- Find the spoke nearest the wobble\n- Tighten it a quarter turn\n- Spin and check again",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "sec-wheels/1:1",
+          "plan_id": "sec-wheels/1",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "documentary",
+          "sources": [
+            "bike_p3",
+            "bike_p4"
+          ],
+          "title": "Truing a Wheel"
+        }
+      ]
+    },
     "[{\"content_markdown\":\"- Check the rim for wobble\\n- Clamp the wheel in the truing stand\\n- Find the spoke nearest the wobble\\n- Tighten it a quarter turn\\n- Spin and check again\\n- Repeat for the next spoke\\n- Release the stand and test ride\",\"id\":\"sec-wheels/1\",\"origin\":\"synthesized\",\"slide_type\":\"documentary\",\"source_slide_ids\":[\"bike_p3\",\"bike_p4\"],\"title\":\"Truing a Wheel\"}]": {
       "name": "long-wheel",
       "pages": [
@@ -94,6 +172,573 @@
           "title": "Truing a Wheel (cont.)"
         }
       ]
+    },
+    "[{\"content_markdown\":\"- Check the rim for wobble\\n- Tighten the spoke a quarter turn\",\"id\":\"sec-wheels/1\",\"origin\":\"synthesized\",\"slide_type\":\"documentary\",\"source_slide_ids\":[\"bike_p3\",\"bike_p4\"],\"title\":\"Truing a Wheel\"}]": {
+      "name": "world:sec-wheels",
+      "pages": [
+        {
+          "body": "- Check the rim for wobble\n- Tighten the spoke a quarter turn",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "sec-wheels/1:1",
+          "plan_id": "sec-wheels/1",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "documentary",
+          "sources": [
+            "bike_p3",
+            "bike_p4"
+          ],
+          "title": "Truing a Wheel"
+        }
+      ]
+    },
+    "[{\"content_markdown\":\"- Cover the bowl\\n- Wait an hour\",\"id\":\"sec-dough-rest/1\",\"origin\":\"synthesized\",\"slide_type\":\"documentary\",\"source_slide_ids\":[\"bake_p6\"],\"title\":\"Resting the Dough\"}]": {
+      "name": "world:sec-dough-rest",
+      "pages": [
+        {
+          "body": "- Cover the bowl\n- Wait an hour",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "sec-dough-rest/1:1",
+          "plan_id": "sec-dough-rest/1",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "documentary",
+          "sources": [
+            "bake_p6"
+          ],
+          "title": "Resting the Dough"
+        }
+      ]
+    },
+    "[{\"content_markdown\":\"- Fold the edges inward\\n- Roll the loaf toward you\",\"id\":\"sec-dough-shape/1\",\"origin\":\"synthesized\",\"slide_type\":\"documentary\",\"source_slide_ids\":[\"bake_p5\"],\"title\":\"Shaping Loaves\"}]": {
+      "name": "world:sec-dough-shape",
+      "pages": [
+        {
+          "body": "- Fold the edges inward\n- Roll the loaf toward you",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "sec-dough-shape/1:1",
+          "plan_id": "sec-dough-shape/1",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "documentary",
+          "sources": [
+            "bake_p5"
+          ],
+          "title": "Shaping Loaves"
+        }
+      ]
+    },
+    "[{\"content_markdown\":\"- Keep fingers clear of the blade\\n- Oven mitts on before the door opens\",\"id\":\"sec-safety/1\",\"origin\":\"synthesized\",\"slide_type\":\"documentary\",\"source_slide_ids\":[\"plant_p1\"],\"title\":\"Sharp Tools and Hot Ovens\"}]": {
+      "name": "world:sec-safety",
+      "pages": [
+        {
+          "body": "- Keep fingers clear of the blade\n- Oven mitts on before the door opens",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "sec-safety/1:1",
+          "plan_id": "sec-safety/1",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "documentary",
+          "sources": [
+            "plant_p1"
+          ],
+          "title": "Sharp Tools and Hot Ovens"
+        }
+      ]
+    },
+    "[{\"content_markdown\":\"- Keep tools clean\\n- Oil the chain\",\"id\":\"t-documentary\",\"origin\":\"edited\",\"slide_type\":\"documentary\",\"source_slide_ids\":[],\"title\":\"A documentary slide\"},{\"content_markdown\":\"- Text on the left\",\"id\":\"t-split\",\"origin\":\"edited\",\"slide_type\":\"split\",\"source_slide_ids\":[],\"title\":\"A split slide\"},{\"content_markdown\":\"- A grid caption\",\"id\":\"t-grid\",\"origin\":\"edited\",\"slide_type\":\"grid\",\"source_slide_ids\":[],\"title\":\"A grid slide\"},{\"content_markdown\":\"Ride safely\",\"id\":\"t-hero\",\"origin\":\"edited\",\"slide_type\":\"hero\",\"source_slide_ids\":[],\"title\":\"A hero slide\"},{\"content_markdown\":\"A caption for the figure\",\"id\":\"t-content_caption\",\"origin\":\"edited\",\"slide_type\":\"content_caption\",\"source_slide_ids\":[],\"title\":\"A content_caption slide\"},{\"content_markdown\":\"| Tool | Use |\\n| --- | --- |\\n| Spoke key | Tension |\",\"id\":\"t-table\",\"origin\":\"edited\",\"slide_type\":\"table\",\"source_slide_ids\":[],\"title\":\"A table slide\"},{\"content_markdown\":\"Plain words only\",\"id\":\"t-blank\",\"origin\":\"edited\",\"slide_type\":\"blank\",\"source_slide_ids\":[],\"title\":\"A blank slide\"}]": {
+      "name": "seven-types",
+      "pages": [
+        {
+          "body": "- Keep tools clean\n- Oil the chain",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "t-documentary:1",
+          "plan_id": "t-documentary",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "documentary",
+          "sources": [],
+          "title": "A documentary slide"
+        },
+        {
+          "body": "- Text on the left",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "t-split:1",
+          "plan_id": "t-split",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "split",
+          "sources": [],
+          "title": "A split slide"
+        },
+        {
+          "body": "- A grid caption",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "t-grid:1",
+          "plan_id": "t-grid",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "grid",
+          "sources": [],
+          "title": "A grid slide"
+        },
+        {
+          "body": "Ride safely",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "t-hero:1",
+          "plan_id": "t-hero",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "hero",
+          "sources": [],
+          "title": "A hero slide"
+        },
+        {
+          "body": "A caption for the figure",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "t-content_caption:1",
+          "plan_id": "t-content_caption",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "content_caption",
+          "sources": [],
+          "title": "A content_caption slide"
+        },
+        {
+          "body": "| Tool | Use |\n| --- | --- |\n| Spoke key | Tension |",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "t-table:1",
+          "plan_id": "t-table",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "table",
+          "sources": [],
+          "title": "A table slide"
+        },
+        {
+          "body": "Plain words only",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "t-blank:1",
+          "plan_id": "t-blank",
+          "role": "concept",
+          "section_id": null,
+          "slide_type": "blank",
+          "sources": [],
+          "title": "A blank slide"
+        }
+      ]
+    },
+    "[{\"content_markdown\":\"- Keep tools clean\\n- Oil the chain\\n\\n{{24ea01202009--figure-1.png}}\",\"id\":\"t-documentary\",\"origin\":\"edited\",\"slide_type\":\"documentary\",\"source_slide_ids\":[],\"title\":\"A documentary slide\"},{\"content_markdown\":\"- Text on the left\\n\\n{{24ea01202009--figure-1.png}}\",\"id\":\"t-split\",\"origin\":\"edited\",\"slide_type\":\"split\",\"source_slide_ids\":[],\"title\":\"A split slide\"},{\"content_markdown\":\"- A grid caption\\n\\n{{24ea01202009--figure-1.png}}\",\"id\":\"t-grid\",\"origin\":\"edited\",\"slide_type\":\"grid\",\"source_slide_ids\":[],\"title\":\"A grid slide\"},{\"content_markdown\":\"Ride safely\\n\\n{{24ea01202009--figure-1.png}}\",\"id\":\"t-hero\",\"origin\":\"edited\",\"slide_type\":\"hero\",\"source_slide_ids\":[],\"title\":\"A hero slide\"},{\"content_markdown\":\"A caption for the figure\\n\\n{{24ea01202009--figure-1.png}}\",\"id\":\"t-content_caption\",\"origin\":\"edited\",\"slide_type\":\"content_caption\",\"source_slide_ids\":[],\"title\":\"A content_caption slide\"},{\"content_markdown\":\"| Tool | Use |\\n| --- | --- |\\n| Spoke key | Tension |\\n\\n{{24ea01202009--figure-1.png}}\",\"id\":\"t-table\",\"origin\":\"edited\",\"slide_type\":\"table\",\"source_slide_ids\":[],\"title\":\"A table slide\"},{\"content_markdown\":\"Plain words only\\n\\n{{24ea01202009--figure-1.png}}\",\"id\":\"t-blank\",\"origin\":\"edited\",\"slide_type\":\"blank\",\"source_slide_ids\":[],\"title\":\"A blank slide\"}]": {
+      "name": "seven-types-figures",
+      "pages": [
+        {
+          "body": "- Keep tools clean\n- Oil the chain",
+          "continued": false,
+          "figure": "24ea01202009--figure-1.png",
+          "notes": "",
+          "page_id": "t-documentary:1",
+          "plan_id": "t-documentary",
+          "role": "concept-with-figure",
+          "section_id": null,
+          "slide_type": "documentary",
+          "sources": [],
+          "title": "A documentary slide"
+        },
+        {
+          "body": "- Text on the left",
+          "continued": false,
+          "figure": "24ea01202009--figure-1.png",
+          "notes": "",
+          "page_id": "t-split:1",
+          "plan_id": "t-split",
+          "role": "concept-with-figure",
+          "section_id": null,
+          "slide_type": "split",
+          "sources": [],
+          "title": "A split slide"
+        },
+        {
+          "body": "- A grid caption",
+          "continued": false,
+          "figure": "24ea01202009--figure-1.png",
+          "notes": "",
+          "page_id": "t-grid:1",
+          "plan_id": "t-grid",
+          "role": "concept-with-figure",
+          "section_id": null,
+          "slide_type": "grid",
+          "sources": [],
+          "title": "A grid slide"
+        },
+        {
+          "body": "Ride safely",
+          "continued": false,
+          "figure": "24ea01202009--figure-1.png",
+          "notes": "",
+          "page_id": "t-hero:1",
+          "plan_id": "t-hero",
+          "role": "concept-with-figure",
+          "section_id": null,
+          "slide_type": "hero",
+          "sources": [],
+          "title": "A hero slide"
+        },
+        {
+          "body": "A caption for the figure",
+          "continued": false,
+          "figure": "24ea01202009--figure-1.png",
+          "notes": "",
+          "page_id": "t-content_caption:1",
+          "plan_id": "t-content_caption",
+          "role": "concept-with-figure",
+          "section_id": null,
+          "slide_type": "content_caption",
+          "sources": [],
+          "title": "A content_caption slide"
+        },
+        {
+          "body": "| Tool | Use |\n| --- | --- |\n| Spoke key | Tension |",
+          "continued": false,
+          "figure": "24ea01202009--figure-1.png",
+          "notes": "",
+          "page_id": "t-table:1",
+          "plan_id": "t-table",
+          "role": "concept-with-figure",
+          "section_id": null,
+          "slide_type": "table",
+          "sources": [],
+          "title": "A table slide"
+        },
+        {
+          "body": "Plain words only",
+          "continued": false,
+          "figure": "24ea01202009--figure-1.png",
+          "notes": "",
+          "page_id": "t-blank:1",
+          "plan_id": "t-blank",
+          "role": "concept-with-figure",
+          "section_id": null,
+          "slide_type": "blank",
+          "sources": [],
+          "title": "A blank slide"
+        }
+      ]
+    }
+  },
+  "projects": {
+    "proj-home": {
+      "capacities": {
+        "blank": {
+          "chars_per_line": 70,
+          "figures": 1,
+          "lines": 8,
+          "purpose": "free text on an empty layout",
+          "table_rows": 8,
+          "words": 120
+        },
+        "content_caption": {
+          "chars_per_line": 60,
+          "figures": 1,
+          "lines": 3,
+          "purpose": "a figure or table with a short caption",
+          "table_rows": 3,
+          "words": 40
+        },
+        "documentary": {
+          "chars_per_line": null,
+          "figures": 1,
+          "lines": 5,
+          "purpose": "a titled run of bullets, optionally with one figure",
+          "table_rows": null,
+          "words": null
+        },
+        "grid": {
+          "chars_per_line": 30,
+          "figures": 1,
+          "lines": 4,
+          "purpose": "several short points laid out as a grid",
+          "table_rows": 4,
+          "words": 40
+        },
+        "hero": {
+          "chars_per_line": 40,
+          "figures": 1,
+          "lines": 2,
+          "purpose": "one statement or image",
+          "table_rows": 0,
+          "words": 25
+        },
+        "split": {
+          "chars_per_line": 40,
+          "figures": 1,
+          "lines": 6,
+          "purpose": "text on one side and a figure on the other",
+          "table_rows": 6,
+          "words": 80
+        },
+        "table": {
+          "chars_per_line": 80,
+          "figures": 1,
+          "lines": 10,
+          "purpose": "a table with a little text around it",
+          "table_rows": 8,
+          "words": 150
+        }
+      },
+      "deck": [
+        {
+          "body": "Consolidated from 3 source decks",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "title",
+          "plan_id": null,
+          "role": "title",
+          "section_id": null,
+          "slide_type": null,
+          "sources": [],
+          "title": "Unified All Standard"
+        },
+        {
+          "body": "Flour, water and salt make the dough.",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "section:sec-dough:1",
+          "plan_id": null,
+          "role": "section",
+          "section_id": "sec-dough",
+          "slide_type": null,
+          "sources": [],
+          "title": "Mixing and Kneading"
+        },
+        {
+          "body": "- Fold the edges inward\n- Roll the loaf toward you",
+          "continued": false,
+          "figure": null,
+          "notes": "Source: bake.pptx, slide 5\nConcepts: Sourdough 5",
+          "page_id": "sec-dough-shape/1:1",
+          "plan_id": "sec-dough-shape/1",
+          "role": "concept",
+          "section_id": "sec-dough-shape",
+          "slide_type": "documentary",
+          "sources": [
+            "bake_p5"
+          ],
+          "title": "Shaping Loaves"
+        },
+        {
+          "body": "- Cover the bowl\n- Wait an hour",
+          "continued": false,
+          "figure": null,
+          "notes": "Source: bake.pptx, slide 6\nConcepts: Sourdough 6",
+          "page_id": "sec-dough-rest/1:1",
+          "plan_id": "sec-dough-rest/1",
+          "role": "concept",
+          "section_id": "sec-dough-rest",
+          "slide_type": "documentary",
+          "sources": [
+            "bake_p6"
+          ],
+          "title": "Resting the Dough"
+        },
+        {
+          "body": "- Bring an apron and a helmet\n- Two benches: one for bread, one for bicycles",
+          "continued": false,
+          "figure": null,
+          "notes": "Source: bake.pptx, slide 1\nConcepts: Sourdough 1",
+          "page_id": "sec-intro/1:1",
+          "plan_id": "sec-intro/1",
+          "role": "concept",
+          "section_id": "sec-intro",
+          "slide_type": "documentary",
+          "sources": [
+            "bake_p1"
+          ],
+          "title": "Welcome to the Workshop"
+        },
+        {
+          "body": "- Keep fingers clear of the blade\n- Oven mitts on before the door opens",
+          "continued": false,
+          "figure": null,
+          "notes": "Source: plant.pptx, slide 1\nConcepts: Repotting 1",
+          "page_id": "sec-safety/1:1",
+          "plan_id": "sec-safety/1",
+          "role": "concept",
+          "section_id": "sec-safety",
+          "slide_type": "documentary",
+          "sources": [
+            "plant_p1"
+          ],
+          "title": "Sharp Tools and Hot Ovens"
+        },
+        {
+          "body": "- Check the rim for wobble\n- Tighten the spoke a quarter turn",
+          "continued": false,
+          "figure": null,
+          "notes": "Sources: bike.pptx, slides 3, 4\nConcepts: Derailleur 3; Derailleur 4",
+          "page_id": "sec-wheels/1:1",
+          "plan_id": "sec-wheels/1",
+          "role": "concept",
+          "section_id": "sec-wheels",
+          "slide_type": "documentary",
+          "sources": [
+            "bike_p3",
+            "bike_p4"
+          ],
+          "title": "Truing a Wheel"
+        },
+        {
+          "body": "- Sourdough 5\n- Sourdough 6\n- Sourdough 1",
+          "continued": false,
+          "figure": null,
+          "notes": "",
+          "page_id": "summary:1",
+          "plan_id": null,
+          "role": "summary",
+          "section_id": null,
+          "slide_type": null,
+          "sources": [],
+          "title": "Summary"
+        },
+        {
+          "body": "- Repotting 1\n- Derailleur 3\n- Derailleur 4",
+          "continued": true,
+          "figure": null,
+          "notes": "",
+          "page_id": "summary:2",
+          "plan_id": null,
+          "role": "summary",
+          "section_id": null,
+          "slide_type": null,
+          "sources": [],
+          "title": "Summary (cont.)"
+        },
+        {
+          "body": "3 source decks, 6 cited slides",
+          "continued": false,
+          "figure": null,
+          "notes": "bake.pptx: slides 1, 5, 6\nplant.pptx: slide 1\nbike.pptx: slides 3, 4",
+          "page_id": "sources",
+          "plan_id": null,
+          "role": "sources",
+          "section_id": null,
+          "slide_type": null,
+          "sources": [],
+          "title": "Sources"
+        }
+      ],
+      "problems": [],
+      "sections": {
+        "sec-dough-rest": [
+          {
+            "body": "- Cover the bowl\n- Wait an hour",
+            "continued": false,
+            "figure": null,
+            "notes": "",
+            "page_id": "sec-dough-rest/1:1",
+            "plan_id": "sec-dough-rest/1",
+            "role": "concept",
+            "section_id": "sec-dough-rest",
+            "slide_type": "documentary",
+            "sources": [
+              "bake_p6"
+            ],
+            "title": "Resting the Dough"
+          }
+        ],
+        "sec-dough-shape": [
+          {
+            "body": "- Fold the edges inward\n- Roll the loaf toward you",
+            "continued": false,
+            "figure": null,
+            "notes": "",
+            "page_id": "sec-dough-shape/1:1",
+            "plan_id": "sec-dough-shape/1",
+            "role": "concept",
+            "section_id": "sec-dough-shape",
+            "slide_type": "documentary",
+            "sources": [
+              "bake_p5"
+            ],
+            "title": "Shaping Loaves"
+          }
+        ],
+        "sec-intro": [
+          {
+            "body": "- Bring an apron and a helmet\n- Two benches: one for bread, one for bicycles",
+            "continued": false,
+            "figure": null,
+            "notes": "",
+            "page_id": "sec-intro/1:1",
+            "plan_id": "sec-intro/1",
+            "role": "concept",
+            "section_id": "sec-intro",
+            "slide_type": "documentary",
+            "sources": [
+              "bake_p1"
+            ],
+            "title": "Welcome to the Workshop"
+          }
+        ],
+        "sec-safety": [
+          {
+            "body": "- Keep fingers clear of the blade\n- Oven mitts on before the door opens",
+            "continued": false,
+            "figure": null,
+            "notes": "",
+            "page_id": "sec-safety/1:1",
+            "plan_id": "sec-safety/1",
+            "role": "concept",
+            "section_id": "sec-safety",
+            "slide_type": "documentary",
+            "sources": [
+              "plant_p1"
+            ],
+            "title": "Sharp Tools and Hot Ovens"
+          }
+        ],
+        "sec-wheels": [
+          {
+            "body": "- Check the rim for wobble\n- Tighten the spoke a quarter turn",
+            "continued": false,
+            "figure": null,
+            "notes": "",
+            "page_id": "sec-wheels/1:1",
+            "plan_id": "sec-wheels/1",
+            "role": "concept",
+            "section_id": "sec-wheels",
+            "slide_type": "documentary",
+            "sources": [
+              "bike_p3",
+              "bike_p4"
+            ],
+            "title": "Truing a Wheel"
+          }
+        ]
+      }
     }
   }
 }
