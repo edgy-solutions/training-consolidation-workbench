@@ -73,8 +73,9 @@ class Recorder:
 
     def __call__(self, **kwargs):
         self.calls.append(kwargs)
-        payload = {"markdown_content": "body", "selected_assets": [], "callouts": []}
-        return type("P", (), {"rich_content": json.dumps(payload)})()
+        payload = {"slides": [{"title": "T", "slide_type": "split", "markdown_content": "body",
+                               "source_slide_ids": ["s1"], "asset_id": None}], "callouts": []}
+        return type("P", (), {"slide_plans": json.dumps(payload)})()
 
 
 def context(title="Intro", rationale="Why", **kw):
@@ -82,7 +83,7 @@ def context(title="Intro", rationale="Why", **kw):
     synth.generate = Recorder()
     out = synth([{"id": "s1", "text": "t", "assets": []}], "do it",
                 section_title=title, section_rationale=rationale, **kw)
-    assert out["markdown"] == "body"
+    assert [(sl["title"], sl["content_markdown"]) for sl in out["slides"]] == [("T", "body")]
     return synth.generate.calls[0]["section_context"]
 
 
@@ -138,15 +139,15 @@ class FakeNeo4j:
             return [{"id": "s1", "teaches": self.teaches}]
         if "ALIGNS_TO" in query:
             return []
-        if "content_markdown" in query:
-            self.results.append(params)
-            return []
         if "SET n.status = $status" in query:
             self.statuses.append(params["status"])
             return []
         if "DERIVED_FROM" in query:
             return [{"slide_ids": ["s1"], "rationale": "Why", "title": "Intro", "target_layout": "split",
                      "key_concepts": self.key_concepts}]
+        if "content_markdown" in query:
+            self.results.append(params)
+            return [{"id": "n1"}]
         if "RETURN s.id as id" in query:
             return [{"id": "s1", "elements": None, "text": "slide text", "course_id": None}]
         raise AssertionError(f"unexpected query: {query}")
@@ -158,7 +159,8 @@ class StubSynth:
 
     def __call__(self, slides, instruction, **kwargs):
         self.calls.append(kwargs)
-        return {"markdown": "out", "assets": [], "callouts": []}
+        return {"slides": [{"title": "Intro", "slide_type": "split", "content_markdown": "out",
+                            "source_slide_ids": ["s1"], "asset_id": None}], "callouts": [], "dropped": {}}
 
 
 def service(neo4j):
@@ -175,7 +177,7 @@ def test_notes_rows_reach_the_synthesizer():
     assert neo4j.notes_params == {"slide_ids": ["s1"]}
     assert svc.synthesizer.calls[0]["section_notes"] == [
         {"id": "a", "title": "T-a", "summary": "Hi", "objectives": ["o"]}]
-    assert neo4j.results == [{"id": "n1", "content": "out", "sent": 1, "left_out": 0}]
+    assert [(r["content"], r["sent"], r["left_out"]) for r in neo4j.results] == [("out", 1, 0)]
 
 
 def test_no_notes_rows_give_an_empty_list():
