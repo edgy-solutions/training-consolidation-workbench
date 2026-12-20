@@ -226,3 +226,75 @@ def test_the_structure_route_returns_slide_plans_and_writes_nothing(harness):
     assert view["plans"][0]["id"] == "t1/1" and view["plans"][0]["slide_type"] == "hero"
     assert view["plans"][0]["content_markdown"] == "- gear" and view["plans"][0]["source_slide_ids"] == ["s1"]
     assert not any(q.lstrip().startswith(("SET", "MERGE", "CREATE")) for q, _ in state["calls"])
+
+
+# ---- who may call: owner for the writes, reader for the pages
+
+def test_the_slide_writes_refuse_a_caller_who_does_not_own_the_node(harness, monkeypatch):
+    from src.workbench import main
+    client, state = harness
+    inner = main.neo4j_client.execute_query
+
+    def execute_query(query, params=None):
+        if OWNER_MARK in query:
+            state["calls"].append((query, params))
+            return []
+        return inner(query, params)
+
+    monkeypatch.setattr(main.neo4j_client, "execute_query", execute_query, raising=False)
+    for url, body in (("/draft/node/slides", {"node_id": "n1", "rev": 0, "plans": [plan(1)]}),
+                      ("/draft/node/slide-target", {"node_id": "n1", "slide_target": 3})):
+        r = client.put(url, json=body)
+        assert r.status_code == 404 and r.json()["detail"] == "Draft not found", url
+    assert writes(state, "SAVE_PLANS_QUERY") == [] and writes(state, "SET_SLIDE_TARGET_QUERY") == []
+    assert [c for c in state["calls"] if c[0] == main.NODE_PLANS_QUERY] == []
+
+
+def test_the_pages_route_refuses_a_caller_who_cannot_read_the_project(harness, monkeypatch):
+    from src.workbench import main
+    client, state = harness
+    inner = main.neo4j_client.execute_query
+
+    def execute_query(query, params=None):
+        if "reviewer_ids" in query:
+            state["calls"].append((query, params))
+            return []
+        return inner(query, params)
+
+    monkeypatch.setattr(main.neo4j_client, "execute_query", execute_query, raising=False)
+    r = client.get("/draft/pages/n1")
+    assert r.status_code == 404 and r.json()["detail"] == "Draft not found"
+    assert len(state["calls"]) == 1  # nothing of the course was read
+
+
+# ---- the compare-and-set on content, and the default type
+
+def test_content_changed_between_the_read_and_the_write_is_409_stale(harness, monkeypatch):
+    """The store applies the query's compare; a fake that honours the compare answers no row when the content moved."""
+    from src.workbench import main
+    client, state = harness
+    stored = {"content": "- gear\n- vane changed since the read"}
+    inner = main.neo4j_client.execute_query
+
+    def execute_query(query, params=None):
+        if query == main.SAVE_PLANS_QUERY:
+            state["calls"].append((query, params))
+            held = "coalesce(t.content_markdown, '') = $old_content" in query
+            return [] if held and params["old_content"] != stored["content"] else [{"id": "n1"}]
+        return inner(query, params)
+
+    monkeypatch.setattr(main.neo4j_client, "execute_query", execute_query, raising=False)
+    r = client.put("/draft/node/slides", json={"node_id": "n1", "rev": 0, "plans": [plan(1)]})
+    assert r.status_code == 409 and r.json()["detail"]["reason"] == "stale"
+    assert writes(state, "SAVE_PLANS_QUERY")[0][1]["old_content"] == NODE["content_markdown"]
+
+
+def test_paginate_default_type_fills_only_a_plan_with_no_type(harness):
+    client, state = harness
+    body = "\n".join(f"- point {i}" for i in range(8))
+    plans = [{"id": "a", "title": "T", "content_markdown": body, "source_slide_ids": [], "slide_type": "hero"},
+             {"id": "b", "title": "U", "content_markdown": "- x", "source_slide_ids": []}]
+    r = client.post("/draft/paginate", json={"plans": plans, "default_type": "split"})
+    assert r.status_code == 200
+    types = {p["plan_id"]: p["slide_type"] for p in r.json()["pages"]}
+    assert types == {"a": "hero", "b": "split"}
