@@ -102,3 +102,11 @@ def test_validate_plans_problems():
     assert any("origin" in m for m in problems(plan(1, origin="robot")))
     assert any("at most 200" in m for m in problems(*[plan(i) for i in range(201)]))
     assert problems(plan(1, source_slide_ids=["anything"]), ids=None) == []
+
+
+def test_a_stored_rev_that_is_a_bool_or_not_a_whole_number_reads_as_zero():
+    sha = json.loads(stored_json(0, NODE["content_markdown"], []))["content_sha"]
+    for bad in (True, False, "3", 2.5, None):
+        raw = json.dumps({"v": 1, "rev": bad, "content_sha": sha, "plans": [plan(1)]})
+        assert plans_view({**NODE, "slide_plans": raw})["rev"] == 0, bad
+    assert plans_view({**NODE, "slide_plans": stored(NODE, 1, [plan(1)])})["rev"] == 1  # a True would read as 1

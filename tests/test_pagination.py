@@ -212,3 +212,38 @@ def test_validate_mapping_reports_bad_capacities():
     assert any("words" in p for p in problems({"split": {"words": 1.5}}))
     assert any("lines" in p for p in problems({"documentary": {"lines": None}}))
     assert any("mapping" in p for p in problems(["x"]))
+
+
+# ---- rules the fast path and the cut must keep
+
+def test_a_table_over_the_row_cap_does_not_take_the_one_page_fast_path_when_its_lines_fit():
+    table = "| A | B |\n|---|---|\n" + "\n".join(f"| r{i} | x |" for i in range(5))  # 7 lines: fits lines 10
+    pages = split_text(table, {"lines": 10, "chars_per_line": None, "words": None, "table_rows": 3})
+    assert [p.count("| r") for p in pages] == [3, 2]
+    assert all(p.startswith("| A | B |\n|---|---|") for p in pages)
+
+
+def test_a_heading_in_a_block_cut_by_line_never_ends_a_page_in_wrap_mode():
+    cap = {"lines": 3, "chars_per_line": 80, "words": None, "table_rows": None}
+    pages = split_text("- four\n  - a\n## Mid\n  - b\n  - c", cap)  # the heading would be the third line of page one
+    assert pages == ["- four\n  - a", "## Mid\n  - b\n  - c"]
+    assert not any(p.splitlines()[-1].startswith("#") for p in pages[:-1])
+
+
+def test_an_over_long_line_is_cut_at_sentence_ends_before_word_ends():
+    cap = {"lines": 1, "chars_per_line": 20, "words": None, "table_rows": None}
+    assert split_text("Alpha beta. Gamma delta epsilon.", cap) == ["Alpha beta.", "Gamma delta epsilon."]  # not "Alpha beta. Gamma"
+    two = split_text("- Alpha beta. Gamma delta epsilon.", cap)
+    assert [" ".join(p.split()) for p in two] == ["- Alpha beta.", "Gamma delta epsilon."]
+
+
+def test_a_sections_notes_go_on_its_first_plans_first_page_only():
+    from src.publishing.course import iter_leaves
+    from src.publishing.pagination import deck_pages
+    from tests.deck_fixtures import plans_course
+    course = plans_course()
+    leaf = next(l for l in iter_leaves(course) if len(l.plans) >= 2)
+    leaf.notes = "Speaker note for the whole section"
+    mine = [p for p in deck_pages(course) if p.section_id == leaf.id]
+    assert len({p.plan_id for p in mine}) >= 2
+    assert [p.page_id for p in mine if "Speaker note for the whole section" in p.notes] == [mine[0].page_id]
