@@ -1,5 +1,5 @@
 """Every reviewer rule is enforced in FakeLedger.record (ruling 5)."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -21,11 +21,16 @@ def rec(led, status="approved", facts=PROPOSED, **kw):
 
 @pytest.mark.parametrize("kw", [
     {"status": "maybe"}, {"reviewer_id": "  "}, {"reviewer_role": ""}, {"text_sha256": "A" * 64},
-    {"text_sha256": "a" * 63}, {"piece_id": "other#p"}, {"note": "x" * 501}, {"note": "a\nb"}, {"note": "a\rb"},
+    {"text_sha256": "a" * 63}, {"reviewer_id": " u1"}, {"reviewer_id": "u1 "}, {"reviewer_id": "u" * 201},
+    {"reviewer_id": "u\n1"}, {"reviewer_id": "u\r1"}, {"reviewer_id": None}, {"piece_id": "other#p"}, {"note": "x" * 501}, {"note": "a\nb"}, {"note": "a\rb"},
 ])
 def test_shape_refusals(kw):
     with pytest.raises(LedgerRuleError):
         rec(FakeLedger(), **kw)
+
+
+def test_reviewer_id_at_limit_ok_and_stored_as_given():
+    assert rec(FakeLedger(), reviewer_id="u" * 200).reviewer_id == "u" * 200
 
 
 def test_note_at_limit_ok():
@@ -117,7 +122,7 @@ def test_seq_conflict(monkeypatch):
 
 
 def test_suggested_type_comes_from_facts_and_identity_from_args():
-    e = rec(FakeLedger(), chosen_type="warning", reviewer_id=" u9 ")
+    e = rec(FakeLedger(), chosen_type="warning", reviewer_id="u9")
     assert (e.suggested_type, e.chosen_type, e.reviewer_id, e.reviewer_role) == ("caution", "warning", "u9", "role")
     with pytest.raises(TypeError):
         rec(FakeLedger(), suggested_type="note")
@@ -126,6 +131,26 @@ def test_suggested_type_comes_from_facts_and_identity_from_args():
 def test_reviewed_at_from_clock():
     led = FakeLedger(clock=lambda: datetime(2026, 12, 19, 10, 11, 12, 999, tzinfo=timezone.utc))
     assert rec(led).reviewed_at == "2026-12-19T10:11:12Z"
+
+
+def test_type_rule_applies_to_warnings_only():
+    # a non-warning piece whose data says type "proposed" is not a proposed warning: no type to choose
+    odd = PieceFacts(kind="term", type="proposed", suggested_type=None, source_changed=False)
+    assert rec(FakeLedger(), facts=odd, chosen_type=None).status == "approved"
+    with pytest.raises(LedgerRuleError):
+        rec(FakeLedger(), facts=odd, chosen_type="note")
+
+
+@pytest.mark.parametrize("value", ["real", "off", "true", "on", ""])
+def test_ledger_env_only_fake_turns_it_on(monkeypatch, value):
+    monkeypatch.setenv("WB_EXTRACTION_REVIEW_LEDGER", value)
+    assert ledger() is None
+
+
+def test_reviewed_at_is_utc_for_a_non_utc_clock():
+    plus2 = timezone(timedelta(hours=2))
+    led = FakeLedger(clock=lambda: datetime(2026, 12, 19, 12, 0, 0, tzinfo=plus2))
+    assert rec(led).reviewed_at == "2026-12-19T10:00:00Z"
 
 
 def test_ledger_env(monkeypatch):

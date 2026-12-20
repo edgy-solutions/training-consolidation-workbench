@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 STATUSES = ("unreviewed", "approved", "rejected")
 WARNING_TYPES = ("warning", "caution", "note")
 MAX_NOTE = 500
+MAX_REVIEWER_ID = 200
 _SHA = re.compile(r"[0-9a-f]{64}")
 
 
@@ -69,8 +70,9 @@ class FakeLedger:
         # 1. shape
         if status not in STATUSES:
             raise LedgerRuleError(f"status must be one of {', '.join(STATUSES)}")
-        if not isinstance(reviewer_id, str) or not reviewer_id.strip():
-            raise LedgerRuleError("a reviewer id is required")
+        if (not isinstance(reviewer_id, str) or not reviewer_id.strip() or len(reviewer_id) > MAX_REVIEWER_ID
+                or "\n" in reviewer_id or "\r" in reviewer_id or reviewer_id != reviewer_id.strip()):
+            raise LedgerRuleError(f"a reviewer id is required: one line of at most {MAX_REVIEWER_ID} characters, no padding")
         if not isinstance(reviewer_role, str) or not reviewer_role.strip():
             raise LedgerRuleError("a reviewer role is required")
         if not isinstance(text_sha256, str) or not _SHA.fullmatch(text_sha256):
@@ -105,7 +107,7 @@ class FakeLedger:
             if key in self._entries:
                 raise LedgerConflict("that sequence number was taken")
             when = self._clock().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            entry = Entry(doc_id, piece_id, text_sha256, status, reviewer_id.strip(), reviewer_role.strip(), when,
+            entry = Entry(doc_id, piece_id, text_sha256, status, reviewer_id, reviewer_role.strip(), when,
                           seq, facts.suggested_type, chosen_type, note)
             self._entries[key] = entry
             return entry

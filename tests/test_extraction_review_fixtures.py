@@ -78,3 +78,47 @@ def test_piece_source_env(monkeypatch):
     assert piece_source() is None
     monkeypatch.setenv("WB_EXTRACTION_REVIEW_SOURCE", "fixture")
     assert piece_source() is not None
+
+
+def _temp_source(tmp_path, text, md, lines):
+    """One model-found term piece over `md`, in a case folder of its own (the shared fixtures stay untouched)."""
+    case = tmp_path / "t1"
+    case.mkdir()
+    (case / "s.md").write_bytes(md.encode())
+    (case / "case.json").write_text(json.dumps({
+        "sources": [{"id": "s", "file": "s.md", "md_sha256": hashlib.sha256(md.encode()).hexdigest(), "kind": "playbook",
+                     "repo": "r", "path": "s.md", "scope": "x", "commit": "1"}],
+        "pieces": [{"id": "p", "source": "s", "kind": "term", "found_by": "model", "lines": lines, "text": text}]}))
+    return FixturePieceSource(tmp_path)
+
+
+def test_hash_is_over_the_exact_text(tmp_path):
+    text = "  padded\n"
+    (piece,) = _temp_source(tmp_path, text, "padded\nmore\n", [1, 1]).pieces()
+    assert piece.text == text
+    assert piece.text_sha256 == hashlib.sha256(text.encode()).hexdigest()
+    assert piece.text_sha256 != hashlib.sha256(text.strip().encode()).hexdigest()
+
+
+def test_contained_ignores_whitespace_and_line_breaks_only(tmp_path):
+    (piece,) = _temp_source(tmp_path, "alpha  beta\ngamma", "alpha beta\ngamma\n", [1, 2]).pieces()
+    assert piece.contained is True
+    other_dir = tmp_path / "x"
+    other_dir.mkdir()
+    (other,) = _temp_source(other_dir, "alpha delta", "alpha beta\ngamma\n", [1, 2]).pieces()
+    assert other.contained is False
+
+
+@pytest.mark.parametrize("first", [1, 2])
+def test_source_lines_never_start_below_line_one(tmp_path, first):
+    src = _temp_source(tmp_path, "x", "one\ntwo\nthree\nfour\nfive\n", [first, first])
+    (piece,) = src.pieces()
+    lines = src.source_lines(piece)
+    assert lines[0]["n"] == 1 and lines[0]["text"] == "one"
+    assert [l["n"] for l in lines] == list(range(1, first + 4))
+
+
+@pytest.mark.parametrize("value", ["real", "off", "fixtures", "on"])
+def test_piece_source_only_for_fixture(monkeypatch, value):
+    monkeypatch.setenv("WB_EXTRACTION_REVIEW_SOURCE", value)
+    assert piece_source() is None

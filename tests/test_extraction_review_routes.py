@@ -287,3 +287,51 @@ def test_the_directory_is_asked_for_the_configured_relation_on_the_configured_ob
     assert security.review_scopes_for("reviewer-1") == [("ops-internal", "operations_reviewer")]
     assert sent == [{"object_type": "review_scope", "object_id": "review:ops", "relation": "operations_reviewer",
                      "subject_type": "user", "subject_id": "reviewer-1"}]
+
+
+def test_blank_scope_name_is_dropped_like_a_blank_value(monkeypatch, capsys):
+    good = SCOPES["ops-internal"]
+    monkeypatch.setenv("EXTRACTION_REVIEW_SCOPES", json.dumps({"": good, "  ": good, "ops-internal": good}))
+    assert list(security.extraction_review_scopes()) == ["ops-internal"]
+    assert capsys.readouterr().out.count("WARN") == 2
+
+
+@pytest.mark.parametrize("subject", ["   ", "\t\n"])
+def test_whitespace_subject_is_denied_without_asking_the_directory(monkeypatch, subject):
+    monkeypatch.setenv("TOPAZ_DIRECTORY_URL", "http://topaz.test:9393")
+    monkeypatch.setenv("EXTRACTION_REVIEW_SCOPES", json.dumps(SCOPES))
+    asked = []
+    def no_post(*a, **k):
+        asked.append(a)
+        raise AssertionError("the directory must not be asked")
+    monkeypatch.setattr(security.requests, "post", no_post)
+    assert security.review_scopes_for(subject) == []
+    assert asked == []
+
+
+def test_access_with_ui_and_writes_off_reports_writes_disabled(client, env, monkeypatch):
+    monkeypatch.setenv("WB_EXTRACTION_REVIEW_UI", "off")
+    monkeypatch.setenv("WB_EXTRACTION_REVIEW_WRITES", "off")
+    r = client.get("/extraction-review/access").json()
+    assert r["enabled"] is False and r["writes_enabled"] is False
+    monkeypatch.delenv("WB_EXTRACTION_REVIEW_WRITES")
+    assert client.get("/extraction-review/access").json()["writes_enabled"] is False
+
+
+def test_history_holds_only_entries_for_the_current_text(client, monkeypatch, tmp_path):
+    import shutil
+    from src.extraction_review import pieces as pieces_mod
+    cases = tmp_path / "cases"
+    shutil.copytree(pieces_mod.FIXTURE_CASES, cases)
+    monkeypatch.setattr(pieces_mod, "FIXTURE_CASES", cases)
+    p = pid(client, "#purge-term")
+    assert verdict(client, p, "approved").status_code == 200
+    case_json = next(f for f in cases.glob("*/case.json") if "purge-term" in f.read_text())
+    data = json.loads(case_json.read_text())
+    piece = next(x for x in data["pieces"] if x["id"] == "purge-term")
+    piece["text"] += " (reworded)"
+    case_json.write_text(json.dumps(data))
+    q = {"doc_id": p["doc_id"], "piece_id": p["piece_id"]}
+    r = client.get("/extraction-review/piece", params=q).json()
+    assert r["piece"]["text_sha256"] != p["text_sha256"]
+    assert r["history"] == [] and r["piece"]["latest"] is None
