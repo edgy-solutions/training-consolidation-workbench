@@ -71,6 +71,12 @@ def test_b1_an_authenticated_request_writes_nothing_while_the_flag_is_off(monkey
 
 #: mutating routes that write nothing to a shared store: decided in main, each with its reason.
 READ_ONLY_POSTS = main.READ_ONLY_POSTS
+#: mutating routes held by their own switch instead (a ruling per route), each mapped to the guard it must carry.
+OWN_SWITCH_POSTS = main.OWN_SWITCH_POSTS
+
+
+def _carries(r, guard):
+    return any(d.call is guard for d in r.dependant.dependencies)
 
 
 def test_b2_every_mutating_route_is_guarded_or_decided_read_only():
@@ -78,10 +84,20 @@ def test_b2_every_mutating_route_is_guarded_or_decided_read_only():
     for r in main.app.routes:
         if not isinstance(r, APIRoute) or not (r.methods & {"POST", "PUT", "PATCH", "DELETE"}):
             continue
-        guarded = any(d.call is main.require_store_writes for d in r.dependant.dependencies)
-        if not guarded and r.path not in READ_ONLY_POSTS:
+        guarded = _carries(r, main.require_store_writes)
+        own = r.path in OWN_SWITCH_POSTS and _carries(r, OWN_SWITCH_POSTS[r.path])
+        if not guarded and not own and r.path not in READ_ONLY_POSTS:
             undecided.append(r.path)
     assert undecided == [], f"neither guarded nor decided read-only: {undecided}"
+
+
+def test_b3_an_own_switch_route_exists_carries_its_switch_and_is_not_also_read_only():
+    routes = {r.path: r for r in main.app.routes if isinstance(r, APIRoute) and r.methods & {"POST", "PUT", "PATCH", "DELETE"}}
+    for path, guard in OWN_SWITCH_POSTS.items():
+        assert path in routes, f"{path} is declared but no such mutating route exists"
+        assert _carries(routes[path], guard), f"{path} does not carry its declared switch"
+        assert path not in READ_ONLY_POSTS
+    assert OWN_SWITCH_POSTS == {"/extraction-review/verdicts": main.require_extraction_review_writes}
 
 
 def test_CONTROL_the_population_walk_finds_the_guarded_routes():

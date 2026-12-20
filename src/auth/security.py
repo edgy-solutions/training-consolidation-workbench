@@ -47,6 +47,12 @@ def extraction_review_ui_on() -> bool:
     """The Extraction review entry waits on WB_EXTRACTION_REVIEW_UI=on; the routes answer 404 without it."""
     return os.getenv("WB_EXTRACTION_REVIEW_UI", "").strip().lower() == "on"
 
+
+def extraction_review_writes_on() -> bool:
+    """Recording an extraction review verdict waits on WB_EXTRACTION_REVIEW_WRITES=on (architect, 2026-12-19): its own switch,
+    off by default, independent of WB_STORE_WRITES, which holds the workbench's writes to the shared graph."""
+    return os.getenv("WB_EXTRACTION_REVIEW_WRITES", "").strip().lower() == "on"
+
 # OAuth2 Scheme
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{KEYCLOAK_URL}/protocol/openid-connect/token")
 # The same bearer, None when absent: for routes whose need for a token depends on the deploy
@@ -173,12 +179,18 @@ def _capability_granted(object_id: str, subject_id: str) -> bool:
     The caller has already checked that TOPAZ_DIRECTORY_URL is set. subject_id must be the fleet's entitlement key:
     AUTHZ_CLAIM has to name the same claim as the fleet's USER_ENTITLEMENT_CLAIM, or a granted user reads as
     ungranted."""
+    return _relation_granted("capability", object_id, "can_invoke", subject_id)
+
+
+def _relation_granted(object_type: str, object_id: str, relation: str, subject_id: str) -> bool:
+    """Asks the decider whether user subject_id holds relation on object_type:object_id. Same preconditions and
+    answers as _capability_granted: 404 is ungranted, anything else unexpected raises DeciderUnavailable."""
     url = os.getenv("TOPAZ_DIRECTORY_URL", "").strip().rstrip("/")
     try:
         r = requests.post(
             f"{url}/api/v3/directory/check",
-            json={"object_type": "capability", "object_id": object_id,
-                  "relation": "can_invoke", "subject_type": "user", "subject_id": subject_id},
+            json={"object_type": object_type, "object_id": object_id,
+                  "relation": relation, "subject_type": "user", "subject_id": subject_id},
             timeout=5,
             allow_redirects=False,
         )
@@ -221,8 +233,9 @@ def can_configure_templates(subject_id: str) -> bool:
 
 
 def extraction_review_scopes() -> dict[str, dict]:
-    """EXTRACTION_REVIEW_SCOPES: {"<scope>": {"object": "<directory capability object>", "role": "<role label>"}}.
-    One relation per scope. A malformed value drops everything, a bad entry drops that entry; the WARN names no value."""
+    """EXTRACTION_REVIEW_SCOPES: {"<scope>": {"object_type": "<type>", "object": "<directory object id>", "relation": "<relation>"}}.
+    One relation per scope; the relation's name is the reviewer's role. A malformed value drops everything, a bad entry drops that
+    entry; the WARN names no value."""
     raw = os.getenv("EXTRACTION_REVIEW_SCOPES", "").strip()
     if not raw:
         return {}
@@ -234,23 +247,23 @@ def extraction_review_scopes() -> dict[str, dict]:
         print("WARN: EXTRACTION_REVIEW_SCOPES is not a JSON object; no extraction review scopes")
         return {}
     out: dict[str, dict] = {}
+    keys = ("object_type", "object", "relation")
     for scope, entry in parsed.items():
-        obj = entry.get("object") if isinstance(entry, dict) else None
-        role = entry.get("role") if isinstance(entry, dict) else None
-        if (isinstance(scope, str) and scope.strip() and isinstance(obj, str) and obj.strip()
-                and isinstance(role, str) and role.strip()):
-            out[scope] = {"object": obj.strip(), "role": role.strip()}
+        vals = [entry.get(k) if isinstance(entry, dict) else None for k in keys]
+        if isinstance(scope, str) and scope.strip() and all(isinstance(v, str) and v.strip() for v in vals):
+            out[scope] = {k: v.strip() for k, v in zip(keys, vals)}
         else:
-            print("WARN: an EXTRACTION_REVIEW_SCOPES entry needs a non-blank object and role; entry dropped")
+            print("WARN: an EXTRACTION_REVIEW_SCOPES entry needs a non-blank object_type, object and relation; entry dropped")
     return out
 
 
 def review_scopes_for(subject_id: str) -> list[tuple[str, str]]:
-    """(scope, role) for every configured scope whose directory object grants subject_id. Unset directory or a blank
-    subject is a deny. DeciderUnavailable propagates."""
+    """(scope, role) for every configured scope where the directory grants subject_id the scope's relation on its object. The role is
+    that relation's name, read from the directory on the server (architect, 2026-12-19), never from the caller. Unset directory or a
+    blank subject is a deny. DeciderUnavailable propagates."""
     url = os.getenv("TOPAZ_DIRECTORY_URL", "").strip()
     if not url or not subject_id or not subject_id.strip():
         print("WARN: extraction review denied: TOPAZ_DIRECTORY_URL is not set or the user id is blank")
         return []
-    return [(scope, e["role"]) for scope, e in extraction_review_scopes().items()
-            if _capability_granted(e["object"], subject_id)]
+    return [(scope, e["relation"]) for scope, e in extraction_review_scopes().items()
+            if _relation_granted(e["object_type"], e["object"], e["relation"], subject_id)]

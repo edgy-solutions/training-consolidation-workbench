@@ -12,7 +12,7 @@ from src.publishing.render import FORMATS, output_filename, render_readiness
 from src.publishing.image_ids import list_generated_objects
 from src.publishing.render_jobs import create_job, job_file, read_job, run_job
 from src.services import outline_jobs
-from src.auth.security import get_current_user, optional_bearer, store_writes_on, deck_template_ui_on, alignment_review_ui_on, extraction_review_ui_on, review_scopes_for, User, can_review, can_configure_templates, DeciderUnavailable
+from src.auth.security import get_current_user, optional_bearer, store_writes_on, deck_template_ui_on, alignment_review_ui_on, extraction_review_ui_on, extraction_review_writes_on, review_scopes_for, User, can_review, can_configure_templates, DeciderUnavailable
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List, Dict, Any, Literal, Optional
 from pydantic import BaseModel
@@ -892,6 +892,10 @@ READ_ONLY_POSTS = {
     "/settings/deck-template/inspect",  # reads an uploaded file and answers; stores nothing
 }
 
+# Mutating routes held by their own switch instead of require_store_writes, each with the guard it must carry (same test).
+# Filled in below, next to each route.
+OWN_SWITCH_POSTS: dict = {}
+
 def require_store_writes():
     if not store_writes_on():
         raise HTTPException(status_code=403, detail="Writes to the shared graph are held (WB_STORE_WRITES is not on).")
@@ -960,6 +964,15 @@ def require_extraction_review_ui():
         raise HTTPException(status_code=404, detail="Not found")
 
 
+def require_extraction_review_writes():
+    if not extraction_review_writes_on():
+        raise HTTPException(status_code=403, detail="Recording verdicts is held (WB_EXTRACTION_REVIEW_WRITES is not on).")
+
+
+# A verdict writes the review ledger, not the shared graph: its own switch, off by default (architect, 2026-12-19).
+OWN_SWITCH_POSTS["/extraction-review/verdicts"] = require_extraction_review_writes
+
+
 def _review_scopes_or_503(user_id: str) -> dict[str, str]:
     try:
         return dict(review_scopes_for(user_id))
@@ -986,7 +999,7 @@ def _er_find(source, scopes: dict[str, str], doc_id: str, piece_id: str):
 @app.get("/extraction-review/access")
 def extraction_review_access(current_user: User = Depends(get_current_user)):
     """Which scopes the user may review. Flag off asks nothing of the decider."""
-    writes = store_writes_on()
+    writes = extraction_review_writes_on()
     if not extraction_review_ui_on():
         return {"enabled": False, "scopes": [], "source": None, "ledger": None, "writes_enabled": writes}
     scopes = _review_scopes_or_503(current_user.id)
@@ -1032,7 +1045,7 @@ class ExtractionVerdict(BaseModel):
     note: str = ""
 
 
-@app.post("/extraction-review/verdicts", dependencies=[Depends(require_extraction_review_ui), Depends(require_store_writes)])
+@app.post("/extraction-review/verdicts", dependencies=[Depends(require_extraction_review_ui), Depends(require_extraction_review_writes)])
 def extraction_review_verdict(body: ExtractionVerdict, current_user: User = Depends(get_current_user)):
     scopes = _review_scopes_or_503(current_user.id)
     source, led = _er_pieces.piece_source(), _er_ledger.ledger()

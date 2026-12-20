@@ -10,16 +10,18 @@ from src.auth.security import User, get_current_user
 from src.extraction_review import ledger as ledger_mod
 from src.workbench import main
 
-SCOPES = {"ops-internal": {"object": "review:ops", "role": "operations reviewer"},
-          "security-internal": {"object": "review:sec", "role": "security reviewer"}}
+SCOPES = {"ops-internal": {"object_type": "review_scope", "object": "review:ops", "relation": "operations_reviewer"},
+          "security-internal": {"object_type": "review_scope", "object": "review:sec", "relation": "safety_reviewer"}}
 
 
 class Decider:
+    """Grants by object id; records every (object_type, object, relation, subject) asked."""
     def __init__(self, granted):
-        self.granted, self.asked = set(granted), []
+        self.granted, self.asked, self.full = set(granted), [], []
 
-    def __call__(self, object_id, subject_id):
+    def __call__(self, object_type, object_id, relation, subject_id):
         self.asked.append((object_id, subject_id))
+        self.full.append((object_type, object_id, relation, subject_id))
         return object_id in self.granted
 
 
@@ -29,7 +31,8 @@ def env(monkeypatch):
     monkeypatch.setenv("WB_EXTRACTION_REVIEW_UI", "on")
     monkeypatch.setenv("WB_EXTRACTION_REVIEW_SOURCE", "fixture")
     monkeypatch.setenv("WB_EXTRACTION_REVIEW_LEDGER", "fake")
-    monkeypatch.setenv("WB_STORE_WRITES", "on")
+    monkeypatch.setenv("WB_EXTRACTION_REVIEW_WRITES", "on")
+    monkeypatch.setenv("WB_STORE_WRITES", "off")  # verdicts must not depend on the graph-writes switch
     monkeypatch.setenv("EXTRACTION_REVIEW_SCOPES", json.dumps(SCOPES))
     monkeypatch.setattr(ledger_mod, "_LEDGER", ledger_mod.FakeLedger())
     def boom(*a, **k):
@@ -37,7 +40,10 @@ def env(monkeypatch):
     monkeypatch.setattr(main.neo4j_client, "execute_query", boom)
     monkeypatch.setitem(main.app.dependency_overrides, get_current_user, lambda: User(id="reviewer-1", email="r@example.com"))
     d = Decider({"review:ops"})
-    monkeypatch.setattr(security, "_capability_granted", d)
+    monkeypatch.setattr(security, "_relation_granted", d)
+    def no_capability(*a, **k):
+        raise AssertionError("extraction review asks for the scope's relation, not a capability")
+    monkeypatch.setattr(security, "_capability_granted", no_capability)
     return d
 
 
@@ -92,7 +98,10 @@ def test_unconfigured_directory_is_empty_scopes(client, env, monkeypatch):
 
 
 @pytest.mark.parametrize("raw", ["", "not json", "[1]", '{"ops-internal": {"object": "x"}}',
-                                 '{"ops-internal": {"object": " ", "role": "r"}}', '{"ops-internal": "x"}'])
+                                 '{"ops-internal": {"object_type": "t", "object": " ", "relation": "r"}}',
+                                 '{"ops-internal": {"object_type": "t", "object": "o"}}',
+                                 '{"ops-internal": {"object": "o", "relation": "r"}}',
+                                 '{"ops-internal": {"object": "x", "role": "r"}}', '{"ops-internal": "x"}'])
 def test_bad_scope_config_is_empty(client, env, monkeypatch, raw):
     monkeypatch.setenv("EXTRACTION_REVIEW_SCOPES", raw)
     assert client.get("/extraction-review/access").json()["scopes"] == []
@@ -113,7 +122,7 @@ def test_blank_subject_is_denied(client, env):
 def test_decider_down_is_503(client, monkeypatch):
     def down(*a):
         raise security.DeciderUnavailable("down")
-    monkeypatch.setattr(security, "_capability_granted", down)
+    monkeypatch.setattr(security, "_relation_granted", down)
     for r in (client.get("/extraction-review/access"), client.get("/extraction-review/queue"),
               client.get("/extraction-review/piece", params={"doc_id": "a", "piece_id": "a#b"}),
               client.post("/extraction-review/verdicts", json={"doc_id": "a", "piece_id": "a#b", "text_sha256": "a" * 64, "status": "rejected"})):
@@ -146,12 +155,12 @@ def test_open_vs_decided_after_a_verdict(client):
     assert p["piece_id"] in [x["piece_id"] for x in all_pieces(client)]
 
 
-def test_verdict_takes_identity_from_token_and_role_from_scope_config(client, env):
+def test_verdict_takes_identity_from_token_and_role_from_the_directory_relation(client, env):
     env.granted.add("review:sec")
     a = verdict(client, pid(client, "#purge-term"), "approved").json()
     b = verdict(client, pid(client, "#handover-term"), "rejected").json()
-    assert (a["reviewer_id"], a["reviewer_role"]) == ("reviewer-1", "operations reviewer")
-    assert (b["reviewer_id"], b["reviewer_role"]) == ("reviewer-1", "security reviewer")
+    assert (a["reviewer_id"], a["reviewer_role"]) == ("reviewer-1", "operations_reviewer")
+    assert (b["reviewer_id"], b["reviewer_role"]) == ("reviewer-1", "safety_reviewer")
     assert a["reviewed_at"].endswith("Z") and a["seq"] == 1
 
 
@@ -161,7 +170,7 @@ def test_client_sent_suggested_type_and_identity_ignored(client):
     r = verdict(client, p, "approved", chosen_type="note", suggested_type="warning", reviewer_id="mallory", reviewer_role="boss")
     assert r.status_code == 200
     e = r.json()
-    assert (e["suggested_type"], e["chosen_type"], e["reviewer_id"], e["reviewer_role"]) == ("caution", "note", "reviewer-1", "operations reviewer")
+    assert (e["suggested_type"], e["chosen_type"], e["reviewer_id"], e["reviewer_role"]) == ("caution", "note", "reviewer-1", "operations_reviewer")
 
 
 def test_proposed_warning_needs_type_on_approve(client):
@@ -220,11 +229,40 @@ def test_piece_outside_scope_or_missing_is_the_same_404(client):
     assert (r.status_code, r.json()["detail"]) == (404, "Piece not found")
 
 
-def test_store_writes_off_is_403(client, monkeypatch):
-    monkeypatch.setenv("WB_STORE_WRITES", "off")
+def test_review_writes_off_is_403_and_reported(client, env, monkeypatch):
+    monkeypatch.delenv("WB_EXTRACTION_REVIEW_WRITES")
     p = pid(client, "#purge-term")
-    assert verdict(client, p).status_code == 403
+    r = verdict(client, p)
+    assert (r.status_code, r.json()["detail"]) == (403, "Recording verdicts is held (WB_EXTRACTION_REVIEW_WRITES is not on).")
     assert client.get("/extraction-review/access").json()["writes_enabled"] is False
+    assert client.get("/extraction-review/piece", params={"doc_id": p["doc_id"], "piece_id": p["piece_id"]}).json()["history"] == []
+
+
+def test_graph_writes_on_does_not_open_verdicts(client, monkeypatch):
+    monkeypatch.setenv("WB_STORE_WRITES", "on")
+    monkeypatch.setenv("WB_EXTRACTION_REVIEW_WRITES", "off")
+    assert verdict(client, pid(client, "#purge-term")).status_code == 403
+    assert client.get("/extraction-review/access").json()["writes_enabled"] is False
+
+
+def test_CONTROL_graph_writes_off_does_not_hold_verdicts(client):
+    assert security.store_writes_on() is False
+    assert verdict(client, pid(client, "#purge-term")).status_code == 200
+
+
+def test_the_role_is_the_directory_relation_granted_for_the_scope(client, env):
+    p = pid(client, "#purge-term")
+    e = verdict(client, p).json()
+    assert e["reviewer_role"] == "operations_reviewer"
+    assert ("review_scope", "review:ops", "operations_reviewer", "reviewer-1") in env.full
+
+
+def test_the_caller_cannot_name_the_role(client):
+    p = pid(client, "#purge-term")
+    body = {"doc_id": p["doc_id"], "piece_id": p["piece_id"], "text_sha256": p["text_sha256"], "status": "rejected",
+            "reviewer_role": "safety_reviewer"}
+    r = client.post("/extraction-review/verdicts", json=body)
+    assert r.status_code == 200 and r.json()["reviewer_role"] == "operations_reviewer"
 
 
 def test_no_ledger_is_503(client, monkeypatch):
@@ -232,3 +270,20 @@ def test_no_ledger_is_503(client, monkeypatch):
     monkeypatch.delenv("WB_EXTRACTION_REVIEW_LEDGER")
     r = verdict(client, p)
     assert (r.status_code, r.json()["detail"]) == (503, "No review ledger is configured.")
+
+
+def test_the_directory_is_asked_for_the_configured_relation_on_the_configured_object(monkeypatch):
+    sent = []
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"check": True}
+
+    monkeypatch.setenv("TOPAZ_DIRECTORY_URL", "http://topaz.test:9393")
+    monkeypatch.setenv("EXTRACTION_REVIEW_SCOPES", json.dumps({"ops-internal": SCOPES["ops-internal"]}))
+    monkeypatch.setattr(security.requests, "post", lambda url, json, **k: sent.append(json) or R())
+    assert security.review_scopes_for("reviewer-1") == [("ops-internal", "operations_reviewer")]
+    assert sent == [{"object_type": "review_scope", "object_id": "review:ops", "relation": "operations_reviewer",
+                     "subject_type": "user", "subject_id": "reviewer-1"}]
