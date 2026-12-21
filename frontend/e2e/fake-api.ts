@@ -3,6 +3,10 @@
 // api's answers. Every request the page makes is recorded; one this file doesn't know fails the test.
 import { readFileSync } from 'node:fs';
 import type { Page, Route } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const API_PATH = '/__api';
 
@@ -90,6 +94,8 @@ export class FakeApi {
     suggestions: Record<string, { section_id: string; reason: string }> = {};
     synthesis: Record<string, SynthesisPlan> = {};
     generation: GenerationPlan = { ends: 'FAILURE', error: 'not planned' };
+    /** Opt-in: the extraction review screen. Null means the feature is off, as it is by default. */
+    review: FakeReview | null = null;
 
     private planned = new Map<string, Planned[]>();
     private pollsLeft: Record<string, number> = {};
@@ -205,6 +211,7 @@ export class FakeApi {
         // --- what the page reads on load ---
         if (key === 'GET /source/filters') return { origins: [], domains: [], intents: [], types: [] };
         if (key === 'GET /settings/deck-template/enabled') return { enabled: false };
+        if (key.includes(' /extraction-review/')) return this.review ? this.review.handle(method, path, query, body) : this.reviewOff(key);
         if (key === 'GET /alignment/review-access') return { enabled: false, can_review: false, writes_enabled: false };
         if (key === 'GET /render/templates') return { templates: [] };
         if (key === 'GET /templates/list') return { templates: [{ name: 'standard', display_name: 'Standard' }] };
@@ -366,6 +373,13 @@ export class FakeApi {
         return undefined;
     }
 
+    private reviewOff(key: string): unknown {
+        if (key === 'GET /extraction-review/access') {
+            return { enabled: false, scopes: [], source: null, ledger: null, writes_enabled: false };
+        }
+        throw new Refusal(404, 'Not found'); // the real api answers 404 on every other route with the flag off
+    }
+
     private resolve(body: { node_id: string; slide_id: string; action: string; target_node_id: string | null }) {
         const park = this.node(body.node_id);
         if (!park.is_unassigned) throw new Refusal(404, 'Not an unassigned section');
@@ -405,12 +419,148 @@ export class FakeApi {
     }
 }
 
-class Refusal extends Error {
+export class Refusal extends Error {
     status: number;
     detail: unknown;
     constructor(status: number, message: string, detail?: unknown) {
         super(message);
         this.status = status;
         this.detail = detail ?? message;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The extraction review: reads the same fixture files as the api and keeps the same reviewer rules
+// as src/extraction_review/ledger.py, so a screen that sends something the api refuses fails here.
+
+const WARNING_TYPES = ['warning', 'caution', 'note'];
+const STATUSES = ['unreviewed', 'approved', 'rejected'];
+const ROLES: Record<string, string> = { 'ops-internal': 'operations reviewer', 'security-internal': 'security reviewer' };
+const CASES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../tests/fixtures/extraction_review/cases');
+
+const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
+const collapse = (t: string) => t.replace(/\s+/g, ' ').trim();
+
+export interface ReviewEntry {
+    doc_id: string; piece_id: string; text_sha256: string; status: string; reviewer_id: string; reviewer_role: string;
+    reviewed_at: string; seq: number; suggested_type: string | null; chosen_type: string | null; note: string;
+}
+
+interface ReviewPiece {
+    doc_id: string; piece_id: string; text_sha256: string; kind: string; type: string | null; suggested_type: string | null;
+    text: string; repo: string; path: string; commit: string; scope: string; lines: [number, number];
+    source_changed: boolean; contained: boolean; model: string | null; prompt_version: string | null;
+    all_lines: string[];
+}
+
+export class FakeReview {
+    userId = 'fake-user';
+    scopes: string[];
+    writesEnabled: boolean;
+    ledger: boolean;
+    pieces: ReviewPiece[] = [];
+    entries: ReviewEntry[] = [];
+
+    constructor(opts: { scopes: string[]; writesEnabled?: boolean; ledger?: boolean }) {
+        this.scopes = opts.scopes;
+        this.writesEnabled = opts.writesEnabled ?? true;
+        this.ledger = opts.ledger ?? true;
+        for (const dir of readdirSync(CASES).sort()) {
+            const c = JSON.parse(readFileSync(path.join(CASES, dir, 'case.json'), 'utf8'));
+            for (const p of c.pieces) {
+                if (p.found_by !== 'model') continue;
+                const src = c.sources.find((x: { id: string }) => x.id === p.source);
+                const bytes = readFileSync(path.join(CASES, dir, src.file));
+                const lines = bytes.toString('utf8').split(/\r?\n/);
+                if (lines.at(-1) === '') lines.pop();
+                const doc_id = `${src.repo}/${src.path}`;
+                const [first, last] = p.lines as [number, number];
+                this.pieces.push({
+                    doc_id, piece_id: `${doc_id}#${p.id}`, text_sha256: sha(p.text), kind: p.kind, type: p.type ?? null,
+                    suggested_type: p.suggested_type ?? null, text: p.text, repo: src.repo, path: src.path, commit: src.commit,
+                    scope: src.scope, lines: [first, last], source_changed: sha(bytes) !== src.md_sha256,
+                    contained: collapse(lines.slice(first - 1, last).join(' ')).includes(collapse(p.text)),
+                    model: p.model ?? null, prompt_version: p.prompt_version ?? null, all_lines: lines,
+                });
+            }
+        }
+    }
+
+    /** The piece's text changes behind the page's back (a new extraction), so its hash changes. */
+    changeText(idEnd: string, text: string) {
+        const p = this.pieces.find(x => x.piece_id.endsWith(idEnd));
+        if (!p) throw new Error(`fake review: no piece ${idEnd}`);
+        p.text = text;
+        p.text_sha256 = sha(text);
+    }
+
+    private history(p: { doc_id: string; piece_id: string; text_sha256: string }) {
+        return this.entries.filter(e => e.doc_id === p.doc_id && e.piece_id === p.piece_id && e.text_sha256 === p.text_sha256)
+            .sort((a, b) => a.seq - b.seq);
+    }
+
+    private view(p: ReviewPiece) {
+        const { all_lines: _, ...rest } = p;
+        return { ...rest, latest: this.history(p).at(-1) ?? null };
+    }
+
+    private find(doc_id: string, piece_id: string) {
+        const p = this.pieces.find(x => x.doc_id === doc_id && x.piece_id === piece_id && this.scopes.includes(x.scope));
+        if (!p) throw new Refusal(404, 'Piece not found');
+        return p;
+    }
+
+    handle(method: string, path_: string, query: Record<string, string>, body: any): unknown {
+        const key = `${method} ${path_}`;
+        if (key === 'GET /extraction-review/access') {
+            return { enabled: true, scopes: this.scopes, source: 'fixture', ledger: this.ledger ? 'fake' : null, writes_enabled: this.writesEnabled };
+        }
+        if (key === 'GET /extraction-review/queue') {
+            const state = query.state ?? 'open';
+            const rows = this.pieces.filter(p => this.scopes.includes(p.scope)).filter(p => {
+                const s = this.history(p).at(-1)?.status ?? 'unreviewed';
+                return (state === 'open') === (s === 'unreviewed');
+            });
+            rows.sort((a, b) => Number(a.kind !== 'warning') - Number(b.kind !== 'warning')
+                || a.doc_id.localeCompare(b.doc_id) || a.lines[0] - b.lines[0]);
+            return { pieces: rows.map(p => this.view(p)) };
+        }
+        if (key === 'GET /extraction-review/piece') {
+            const p = this.find(query.doc_id, query.piece_id);
+            const lo = Math.max(1, p.lines[0] - 3), hi = Math.min(p.all_lines.length, p.lines[1] + 3);
+            const source_lines = Array.from({ length: hi - lo + 1 }, (_, i) => ({
+                n: lo + i, text: p.all_lines[lo + i - 1], hit: lo + i >= p.lines[0] && lo + i <= p.lines[1],
+            }));
+            return { piece: this.view(p), source_lines, history: this.history(p) };
+        }
+        if (key === 'POST /extraction-review/verdicts') return this.verdict(body);
+        return undefined;
+    }
+
+    private verdict(b: { doc_id: string; piece_id: string; text_sha256: string; status: string; chosen_type?: string | null; note?: string }) {
+        if (!this.writesEnabled) throw new Refusal(403, 'Writes to the shared graph are held (WB_STORE_WRITES is not on).');
+        if (!this.ledger) throw new Refusal(503, 'No review ledger is configured.');
+        const p = this.find(b.doc_id, b.piece_id);
+        if (b.text_sha256 !== p.text_sha256) throw new Refusal(409, 'This piece changed since you opened it. Reload it.');
+        const chosen = b.chosen_type ?? null;
+        const note = b.note ?? '';
+        const rule = (m: string) => new Refusal(422, m);
+        if (!STATUSES.includes(b.status)) throw rule('status must be one of unreviewed, approved, rejected');
+        if (note.length > 500 || /[\r\n]/.test(note)) throw rule('the reason must be one line of at most 500 characters');
+        if (p.kind === 'warning' && p.type === 'proposed') {
+            if (b.status === 'approved' && !(chosen && WARNING_TYPES.includes(chosen))) throw rule('approving a proposed warning needs a type: warning, caution, note');
+            if (b.status !== 'approved' && chosen !== null) throw rule('only an approval carries a chosen type');
+        } else if (chosen !== null) throw rule('only a proposed warning has a type to choose');
+        if (p.source_changed && b.status === 'approved') throw rule('the source changed since this piece was found; it can be rejected, not approved');
+        const last = this.history(p).at(-1);
+        if (!last && b.status === 'unreviewed') throw rule('nothing to withdraw: no verdict for this piece');
+        if (last && last.status === b.status && last.chosen_type === chosen) throw rule(`already ${b.status}`);
+        const entry: ReviewEntry = {
+            doc_id: p.doc_id, piece_id: p.piece_id, text_sha256: p.text_sha256, status: b.status, reviewer_id: this.userId,
+            reviewer_role: ROLES[p.scope], reviewed_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
+            seq: (last?.seq ?? 0) + 1, suggested_type: p.suggested_type, chosen_type: chosen, note,
+        };
+        this.entries.push(entry);
+        return entry;
     }
 }
