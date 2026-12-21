@@ -1,7 +1,6 @@
 // A stateful, in-memory stand-in for the api. It keeps the rules the real api keeps (one home
 // per slide, the synthesis cap, dismiss and undo), so a test sees what the page does with the
 // api's answers. Every request the page makes is recorded; one this file doesn't know fails the test.
-import { readFileSync } from 'node:fs';
 import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
