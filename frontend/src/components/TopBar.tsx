@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Settings, Code, Activity, Globe, Cpu, User, Layers, Tag, ClipboardCheck } from 'lucide-react';
+import { Settings, Code, Activity, Globe, Cpu, User, Layers, Tag, ClipboardCheck, FileSearch } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { LoginButton } from './LoginButton';
@@ -8,6 +8,8 @@ import { useAuth } from 'react-oidc-context';
 import { api } from '../api';
 import { DeckTemplateSettings } from './DeckTemplateSettings';
 import { AlignmentReview } from './AlignmentReview';
+import { ExtractionReview } from './ExtractionReview';
+import type { ExtractionReviewAccess } from '../api';
 
 interface TopBarProps {
     discipline: string;
@@ -38,6 +40,9 @@ export const TopBar: React.FC<TopBarProps> = ({ discipline, setDiscipline }) => 
     const [reviewOpen, setReviewOpen] = useState(false);
     // Off (WB_STORE_WRITES) means the panel opens read-only; unknown counts as off.
     const [reviewWrites, setReviewWrites] = useState(false);
+    // The Extraction review entry shows only when the flag is on and the user holds at least one scope.
+    const [extraction, setExtraction] = useState<ExtractionReviewAccess | null>(null);
+    const [extractionOpen, setExtractionOpen] = useState(false);
     // const userDisplay = auth.user?.profile.preferred_username || auth.user?.profile.email || "Guest";
 
     // The buttons come from the disciplines the courses actually carry (/source/filters domains).
@@ -66,6 +71,22 @@ export const TopBar: React.FC<TopBarProps> = ({ discipline, setDiscipline }) => 
             })
             .catch(err => console.error("Failed to load review access", err));
     }, [auth.isAuthenticated]);
+
+    useEffect(() => {
+        api.getExtractionReviewAccess()
+            .then(a => {
+                const shown = a.enabled && a.scopes.length > 0;
+                setExtraction(shown ? a : null);
+                // /extraction-review is the page route of the extraction review modal.
+                if (shown && window.location.pathname === '/extraction-review') setExtractionOpen(true);
+            })
+            .catch(err => console.error("Failed to load extraction review access", err));
+    }, [auth.isAuthenticated]);
+
+    const closeExtraction = () => {
+        setExtractionOpen(false);
+        if (window.location.pathname === '/extraction-review') window.history.replaceState({}, document.title, '/');
+    };
 
     // Closing the review leaves /alignment, so a reload does not reopen it.
     const closeReview = () => {
@@ -140,6 +161,18 @@ export const TopBar: React.FC<TopBarProps> = ({ discipline, setDiscipline }) => 
                         Review
                     </button>
                 )}
+                {extraction && (
+                    <button
+                        type="button"
+                        title="Review model-found pieces of playbooks"
+                        onClick={() => setExtractionOpen(true)}
+                        className="flex items-center gap-1.5 text-sm hover:text-white"
+                    >
+                        <FileSearch size={18} />
+                        Extraction review
+                    </button>
+                )}
+                {extractionOpen && extraction && <ExtractionReview access={extraction} onClose={closeExtraction} />}
                 {reviewOpen && <AlignmentReview writesEnabled={reviewWrites} onClose={closeReview} />}
                 {settingsEnabled && (
                     <button

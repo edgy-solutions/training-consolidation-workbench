@@ -13,7 +13,7 @@ from src.publishing.render import FORMATS, output_filename, preview_pages, rende
 from src.publishing.image_ids import list_generated_objects
 from src.publishing.render_jobs import create_job, job_file, read_job, run_job
 from src.services import outline_jobs
-from src.auth.security import get_current_user, optional_bearer, store_writes_on, deck_template_ui_on, alignment_review_ui_on, User, can_review, can_configure_templates, DeciderUnavailable
+from src.auth.security import get_current_user, optional_bearer, store_writes_on, deck_template_ui_on, alignment_review_ui_on, extraction_review_ui_on, extraction_review_writes_on, review_scopes_for, User, can_review, can_configure_templates, DeciderUnavailable
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List, Dict, Any, Literal, Optional
 from pydantic import BaseModel, Field, StrictInt
@@ -896,6 +896,10 @@ READ_ONLY_POSTS = {
     "/draft/paginate",  # paginates the plans given; reads the configured template mapping; stores nothing
 }
 
+# Mutating routes held by their own switch instead of require_store_writes, each with the guard it must carry (same test).
+# Filled in below, next to each route.
+OWN_SWITCH_POSTS: dict = {}
+
 def require_store_writes():
     if not store_writes_on():
         raise HTTPException(status_code=403, detail="Writes to the shared graph are held (WB_STORE_WRITES is not on).")
@@ -951,6 +955,121 @@ def review_alignment_proposal(review: ProposalReview, current_user: User = Depen
         raise HTTPException(status_code=404, detail="No open proposal for that pair")
     return {"concept_id": review.concept_id, "canonical_id": review.canonical_id,
             "status": status, "reviewed_by": current_user.id, "reviewed_at": at}
+
+
+# --- Extraction review: model-found pieces of playbooks and the verdicts on them. Reads only fixtures and a fake
+# ledger; no route here touches the graph, the vector store or a model. Every reviewer rule lives in ledger.record().
+from dataclasses import asdict as _asdict
+from src.extraction_review import pieces as _er_pieces, ledger as _er_ledger
+
+
+def require_extraction_review_ui():
+    if not extraction_review_ui_on():
+        raise HTTPException(status_code=404, detail="Not found")
+
+
+def require_extraction_review_writes():
+    if not extraction_review_writes_on():
+        raise HTTPException(status_code=403, detail="Recording verdicts is held (WB_EXTRACTION_REVIEW_WRITES is not on).")
+
+
+# A verdict writes the review ledger, not the shared graph: its own switch, off by default (architect, 2026-12-19).
+OWN_SWITCH_POSTS["/extraction-review/verdicts"] = require_extraction_review_writes
+
+
+def _review_scopes_or_503(user_id: str) -> dict[str, str]:
+    try:
+        return dict(review_scopes_for(user_id))
+    except DeciderUnavailable as e:
+        print(f"WARN: extraction review: decider unavailable: {e}")
+        raise HTTPException(status_code=503, detail="The authorization service is unavailable.")
+
+
+def _er_piece_dict(piece, led) -> dict:
+    d = _asdict(piece)
+    d["lines"] = list(piece.lines)
+    latest = led.latest(piece.doc_id, piece.piece_id, piece.text_sha256) if led else None
+    d["latest"] = _asdict(latest) if latest else None
+    return d
+
+
+def _er_find(source, scopes: dict[str, str], doc_id: str, piece_id: str):
+    for p in (source.pieces() if source else []):
+        if p.doc_id == doc_id and p.piece_id == piece_id and p.scope in scopes:
+            return p
+    raise HTTPException(status_code=404, detail="Piece not found")
+
+
+@app.get("/extraction-review/access")
+def extraction_review_access(current_user: User = Depends(get_current_user)):
+    """Which scopes the user may review. Flag off asks nothing of the decider."""
+    writes = extraction_review_writes_on()
+    if not extraction_review_ui_on():
+        return {"enabled": False, "scopes": [], "source": None, "ledger": None, "writes_enabled": writes}
+    scopes = _review_scopes_or_503(current_user.id)
+    return {"enabled": True, "scopes": list(scopes),
+            "source": "fixture" if _er_pieces.piece_source() else None,
+            "ledger": "fake" if _er_ledger.ledger() else None, "writes_enabled": writes}
+
+
+@app.get("/extraction-review/queue", dependencies=[Depends(require_extraction_review_ui)])
+def extraction_review_queue(state: Literal["open", "decided"] = "open", current_user: User = Depends(get_current_user)):
+    scopes = _review_scopes_or_503(current_user.id)
+    source, led = _er_pieces.piece_source(), _er_ledger.ledger()
+    if not scopes or source is None:
+        return {"pieces": []}
+    out = []
+    for p in source.pieces():
+        if p.scope not in scopes:
+            continue
+        d = _er_piece_dict(p, led)
+        status = d["latest"]["status"] if d["latest"] else "unreviewed"
+        if (state == "open") == (status == "unreviewed"):
+            out.append(d)
+    out.sort(key=lambda d: (d["kind"] != "warning", d["doc_id"], d["lines"][0]))
+    return {"pieces": out}
+
+
+@app.get("/extraction-review/piece", dependencies=[Depends(require_extraction_review_ui)])
+def extraction_review_piece(doc_id: str, piece_id: str, current_user: User = Depends(get_current_user)):
+    scopes = _review_scopes_or_503(current_user.id)
+    source, led = _er_pieces.piece_source(), _er_ledger.ledger()
+    piece = _er_find(source, scopes, doc_id, piece_id)
+    history = led.history(piece.doc_id, piece.piece_id, piece.text_sha256) if led else []
+    return {"piece": _er_piece_dict(piece, led), "source_lines": source.source_lines(piece),
+            "history": [_asdict(e) for e in history]}
+
+
+class ExtractionVerdict(BaseModel):
+    doc_id: str
+    piece_id: str
+    text_sha256: str
+    status: str
+    chosen_type: Optional[str] = None
+    note: str = ""
+
+
+@app.post("/extraction-review/verdicts", dependencies=[Depends(require_extraction_review_ui), Depends(require_extraction_review_writes)])
+def extraction_review_verdict(body: ExtractionVerdict, current_user: User = Depends(get_current_user)):
+    scopes = _review_scopes_or_503(current_user.id)
+    source, led = _er_pieces.piece_source(), _er_ledger.ledger()
+    if led is None:
+        raise HTTPException(status_code=503, detail="No review ledger is configured.")
+    piece = _er_find(source, scopes, body.doc_id, body.piece_id)
+    if body.text_sha256 != piece.text_sha256:
+        raise HTTPException(status_code=409, detail="This piece changed since you opened it. Reload it.")
+    try:
+        entry = led.record(
+            doc_id=piece.doc_id, piece_id=piece.piece_id, text_sha256=piece.text_sha256, status=body.status,
+            reviewer_id=current_user.id, reviewer_role=scopes[piece.scope],
+            facts=_er_ledger.PieceFacts(kind=piece.kind, type=piece.type, suggested_type=piece.suggested_type,
+                                        source_changed=piece.source_changed),
+            chosen_type=body.chosen_type, note=body.note)
+    except _er_ledger.LedgerRuleError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except _er_ledger.LedgerConflict:
+        raise HTTPException(status_code=409, detail="Another verdict was recorded meanwhile. Reload it.")
+    return _asdict(entry)
 
 
 def _require_owned(user_id, node_id):

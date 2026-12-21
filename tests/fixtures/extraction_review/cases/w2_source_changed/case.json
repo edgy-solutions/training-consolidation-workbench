@@ -1,0 +1,15 @@
+{
+  "schema": "playbook-conflict-fixture/1",
+  "case": "w2_source_changed",
+  "type": "review",
+  "probes": "the source file no longer matches the hash the extraction read (one line was edited), so the piece can be rejected but not approved",
+  "sources": [
+    {"id": "rotate", "file": "rotate.md", "md_sha256": "37ec87d34cb70dc640d24a1cd802d6f71b8b5d53017f719e499cb9875d13ce82", "kind": "playbook", "repo": "example-playbooks", "path": "runbooks/rotate-a-log.md", "rank": 2, "scope": "ops-internal", "commit": "0000032", "commit_date": "2026-12-06T09:00:00Z"}
+  ],
+  "pieces": [
+    {"id": "rotate-proposed", "source": "rotate", "kind": "warning", "found_by": "model", "type": "proposed", "suggested_type": "note", "lines": [9, 9], "aligns_to": null, "value": null, "names_system": false, "text": "Keep two copies of the old file"}
+  ],
+  "ledger": [],
+  "expected": {},
+  "rulings": []
+}

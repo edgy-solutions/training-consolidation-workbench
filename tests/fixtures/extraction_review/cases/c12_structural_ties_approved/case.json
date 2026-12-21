@@ -1,0 +1,25 @@
+{
+  "schema": "playbook-conflict-fixture/1",
+  "case": "c12_structural_ties_approved",
+  "type": "review_tie",
+  "probes": "a structural term against an approved model-found one; they tie at the review step, and the newer model-found piece wins on recency",
+  "sources": [
+    {"id": "structural", "file": "structural.md", "md_sha256": "d7acd41bdadca15c08d40d2352952a16f13635ff526c4e1c21a3a0eb15c2fec0", "kind": "playbook", "repo": "example-playbooks", "path": "runbooks/rotate-audit-log.md", "rank": 2, "scope": "ops-internal", "commit": "0000121", "commit_date": "2026-09-01T09:00:00Z"},
+    {"id": "model", "file": "model.md", "md_sha256": "74fd657382519169e8c824457e0071b7add4eb67038a043417675d8d23bcaa43", "kind": "playbook", "repo": "example-playbooks", "path": "runbooks/archive-audit-log.md", "rank": 2, "scope": "ops-internal", "commit": "0000122", "commit_date": "2026-12-01T09:00:00Z"}
+  ],
+  "pieces": [
+    {"id": "structural-term", "source": "structural", "kind": "term", "found_by": "structure", "lines": [5, 5], "text": "2 GB.", "aligns_to": "term:rotation-size", "value": "2 GB", "names_system": false},
+    {"id": "model-term", "source": "model", "kind": "term", "found_by": "model", "lines": [3, 3], "text": "a rotation size of 4 GB", "aligns_to": "term:rotation-size", "value": "4 GB", "names_system": false}
+  ],
+  "ledger": [
+    {"piece": "model-term", "status": "approved", "role": "operations reviewer", "date": "2026-12-02"}
+  ],
+  "expected": {
+    "edges": [["model-term", "structural-term"]],
+    "stored": ["model-term", "structural-term"],
+    "read": {"order": ["model-term", "structural-term"], "shown": ["model-term", "structural-term"], "hidden": [], "disagreeing": ["structural-term"], "decided_by": "recency", "reported": false, "warnings_with_first": []}
+  },
+  "rulings": [
+    {"case": "a structural piece against an approved model-found one", "expected": "a tie at the review step; the next level decides", "basis": "structure contract §9 F9"}
+  ]
+}

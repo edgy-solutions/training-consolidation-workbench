@@ -1,0 +1,17 @@
+{
+  "schema": "playbook-conflict-fixture/1",
+  "case": "w1_second_scope",
+  "type": "review",
+  "probes": "a source in a second scope (security-internal): a model-found proposed warning, a model-found term, and a structural procedure that is never queued",
+  "sources": [
+    {"id": "handover", "file": "handover.md", "md_sha256": "28a3be03df51178036cffed04108bd95676b7f2f2c9029993bb4b41600e429c0", "kind": "playbook", "repo": "example-playbooks", "path": "runbooks/hand-over-a-shift.md", "rank": 2, "scope": "security-internal", "commit": "0000031", "commit_date": "2026-12-05T09:00:00Z"}
+  ],
+  "pieces": [
+    {"id": "handover-proposed", "source": "handover", "kind": "warning", "found_by": "model", "type": "proposed", "suggested_type": "warning", "lines": [9, 9], "attached_to": "handover-proc", "aligns_to": null, "value": null, "names_system": false, "text": "Never leave a handover note unsigned."},
+    {"id": "handover-term", "source": "handover", "kind": "term", "found_by": "model", "lines": [11, 11], "aligns_to": "term:handover-window", "value": "15 minutes", "names_system": false, "text": "The handover window is 15 minutes."},
+    {"id": "handover-proc", "source": "handover", "kind": "procedure", "found_by": "structure", "lines": [5, 7], "aligns_to": "procedure:hand-over-a-shift", "value": null, "names_system": false, "text": "Open the shift log. Note any open items. Tell the next person."}
+  ],
+  "ledger": [],
+  "expected": {},
+  "rulings": []
+}

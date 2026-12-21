@@ -1,0 +1,23 @@
+{
+  "schema": "playbook-conflict-fixture/1",
+  "case": "c11_structural_vs_unreviewed",
+  "type": "review",
+  "probes": "a structural term against an unreviewed model-found one in the same repository; the model-found one is newer and names a system",
+  "sources": [
+    {"id": "structural", "file": "structural.md", "md_sha256": "c76d657c4611f7b96f5d25a11766df7467dcfa84e9a5a08c749cf481f14db233", "kind": "playbook", "repo": "example-playbooks", "path": "runbooks/compact-event-log.md", "rank": 2, "scope": "ops-internal", "commit": "0000111", "commit_date": "2026-09-01T09:00:00Z"},
+    {"id": "model", "file": "model.md", "md_sha256": "43989296a4d316b218f5d5c161014df470dd59e8e1eeee3f4467863eeedbd9a7", "kind": "playbook", "repo": "example-playbooks", "path": "runbooks/tune-event-log.md", "rank": 2, "scope": "ops-internal", "commit": "0000112", "commit_date": "2026-12-01T09:00:00Z"}
+  ],
+  "pieces": [
+    {"id": "structural-term", "source": "structural", "kind": "term", "found_by": "structure", "lines": [5, 5], "text": "every 6 hours.", "aligns_to": "term:compaction-interval", "value": "every 6 hours", "names_system": false},
+    {"id": "model-term", "source": "model", "kind": "term", "found_by": "model", "lines": [3, 3], "text": "the compaction interval is every 2 hours", "aligns_to": "term:compaction-interval", "value": "every 2 hours", "names_system": true}
+  ],
+  "ledger": [],
+  "expected": {
+    "edges": [["model-term", "structural-term"]],
+    "stored": ["model-term", "structural-term"],
+    "read": {"order": ["structural-term", "model-term"], "shown": ["model-term", "structural-term"], "hidden": [], "disagreeing": ["model-term"], "decided_by": "review", "reported": false, "warnings_with_first": []}
+  },
+  "rulings": [
+    {"case": "a structural piece against an unreviewed model-found one", "expected": "the structural piece first: it ranks with approved", "basis": "structure contract §9 F9"}
+  ]
+}

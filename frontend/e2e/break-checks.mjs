@@ -17,6 +17,8 @@ const SYNTH = 'src/components/SynthBlock.tsx';
 const STAGING = 'src/components/StagingArea.tsx';
 const CANVAS = 'src/components/ConsolidationCanvas.tsx';
 const EDITOR = 'src/components/MarkdownEditor.tsx';
+const REVIEW = 'src/components/ExtractionReview.tsx';
+const TOPBAR = 'src/components/TopBar.tsx';
 
 const CHECKS = [
     { id: 'G1', what: 'swap the two counts in the notice', file: STAGING,
@@ -168,6 +170,46 @@ const CHECKS = [
       find: 'axios.get<PagesView', replace: 'axios.post<PagesView' },
     { id: 'Q9', what: 'alert when the pages cannot be fetched', file: 'src/store.ts',
       find: '        answer = null;\n    } finally {\n        pagesBusy', replace: "        alert('pages failed'); answer = null;\n    } finally {\n        pagesBusy" },
+    // The extraction review screen.
+    { id: 'X1', what: 'show the decided pieces in To review', file: REVIEW,
+      find: 'api.getExtractionQueue(t)', replace: "api.getExtractionQueue('decided')" },
+    { id: 'X1', what: 'list the queue in reverse, so warnings come last', file: REVIEW,
+      find: '{filtered.map(p => (', replace: '{[...filtered].reverse().map(p => (' },
+    { id: 'X2', what: 'preselect the first type, not the suggestion', file: REVIEW,
+      find: "setChosen(WARNING_TYPES.includes(d.piece.suggested_type as never) ? d.piece.suggested_type! : 'warning');",
+      replace: "setChosen('warning');" },
+    { id: 'X2', what: 'send the suggested type as the chosen one', file: REVIEW,
+      find: "chosen_type: status === 'approved' && isProposedWarning(piece) ? chosen : null,",
+      replace: "chosen_type: status === 'approved' && isProposedWarning(piece) ? piece.suggested_type : null," },
+    { id: 'X3', what: 'keep the keys live inside inputs', file: REVIEW,
+      find: "if (t && (['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName) || t.isContentEditable)) return;", replace: '' },
+    { id: 'X3', what: 'make J go to the previous piece', file: REVIEW,
+      find: "else if (k === 'j') moveRef.current(1);", replace: "else if (k === 'j') moveRef.current(-1);" },
+    { id: 'X4', what: 'leave Approve enabled when the source changed', file: REVIEW,
+      find: "(piece?.source_changed ? 'The source changed since this piece was found; it can be rejected, not approved.' : null)",
+      replace: 'null' },
+    { id: 'X4', what: "don't show the source-changed banner", file: REVIEW,
+      find: '{piece.source_changed && (\n                                    <div data-testid="source-changed"',
+      replace: '{false && (\n                                    <div data-testid="source-changed"' },
+    { id: 'X5', what: 'show the history oldest first', file: REVIEW,
+      find: '[...(detail?.history ?? [])].reverse().map(', replace: '[...(detail?.history ?? [])].map(' },
+    { id: 'X5', what: 'drop the reason from the verdict', file: REVIEW,
+      find: 'note: note.trim(),', replace: "note: ''," },
+    { id: 'X6', what: 'do not reload the queue after a verdict', file: REVIEW,
+      find: 'const rows = await loadList(tab);\n            if (rows && rows.some(p => keyOf(p) === keyOf(piece))) {',
+      replace: 'const rows = list;\n            if (rows && rows.some(p => keyOf(p) === keyOf(piece))) {' },
+    { id: 'X7', what: 'do not reload the piece after a 409', file: REVIEW,
+      find: 'if (httpError(err).status === 409) {', replace: 'if (false) {' },
+    { id: 'X7', what: "hide the server's refusal", file: REVIEW,
+      find: "setError(errorText(err, 'The verdict failed.'));", replace: '' },
+    { id: 'X8', what: 'ignore writes_enabled', file: REVIEW,
+      find: 'const canWrite = access.writes_enabled && access.ledger !== null;', replace: 'const canWrite = access.ledger !== null;' },
+    { id: 'X8', what: 'ignore a missing ledger', file: REVIEW,
+      find: 'const canWrite = access.writes_enabled && access.ledger !== null;', replace: 'const canWrite = access.writes_enabled;' },
+    { id: 'X9', what: "don't open the screen at /extraction-review", file: TOPBAR,
+      find: "if (shown && window.location.pathname === '/extraction-review') setExtractionOpen(true);", replace: '' },
+    { id: 'X10', what: 'show the entry to a user with no scope', file: TOPBAR,
+      find: 'const shown = a.enabled && a.scopes.length > 0;', replace: 'const shown = a.enabled;' },
 ];
 
 const only = process.argv.slice(2);
