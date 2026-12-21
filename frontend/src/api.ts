@@ -224,6 +224,63 @@ export interface GenerateJob {
     steps: Array<{ key: string; label: string }>;
 }
 
+export interface LedgerEntry {
+    doc_id: string;
+    piece_id: string;
+    text_sha256: string;
+    status: 'unreviewed' | 'approved' | 'rejected';
+    reviewer_id: string;
+    reviewer_role: string;
+    reviewed_at: string;
+    seq: number;
+    suggested_type: string | null;
+    chosen_type: string | null;
+    note: string;
+}
+
+export interface ExtractionPiece {
+    doc_id: string;
+    piece_id: string;
+    text_sha256: string;
+    kind: string;
+    type: string | null;
+    suggested_type: string | null;
+    text: string;
+    repo: string;
+    path: string;
+    commit: string;
+    scope: string;
+    lines: [number, number];
+    source_changed: boolean;
+    contained: boolean;
+    model: string | null;
+    prompt_version: string | null;
+    latest: LedgerEntry | null;
+}
+
+export interface ExtractionSourceLine {
+    n: number;
+    text: string;
+    hit: boolean;
+}
+
+export interface ExtractionReviewAccess {
+    enabled: boolean;
+    scopes: string[];
+    source: 'fixture' | null;
+    ledger: 'fake' | null;
+    writes_enabled: boolean;
+}
+
+export interface ExtractionVerdictBody {
+    doc_id: string;
+    piece_id: string;
+    text_sha256: string;
+    status: 'unreviewed' | 'approved' | 'rejected';
+    chosen_type?: string | null;
+    note?: string;
+}
+
 export interface AlignmentProposal {
     concept_id: string;
     concept: string;
@@ -368,6 +425,23 @@ export const api = {
     },
     reviewAlignmentProposal: async (conceptId: string, canonicalId: string, decision: 'accept' | 'reject') => {
         const res = await axios.post(`${API_URL}/alignment/proposals/review`, { concept_id: conceptId, canonical_id: canonicalId, decision });
+        return res.data;
+    },
+    getExtractionReviewAccess: async () => {
+        const res = await axios.get<ExtractionReviewAccess>(`${API_URL}/extraction-review/access`);
+        return res.data;
+    },
+    getExtractionQueue: async (state: 'open' | 'decided') => {
+        const res = await axios.get<{ pieces: ExtractionPiece[] }>(`${API_URL}/extraction-review/queue`, { params: { state } });
+        return res.data.pieces;
+    },
+    getExtractionPiece: async (docId: string, pieceId: string) => {
+        const res = await axios.get<{ piece: ExtractionPiece; source_lines: ExtractionSourceLine[]; history: LedgerEntry[] }>(
+            `${API_URL}/extraction-review/piece`, { params: { doc_id: docId, piece_id: pieceId } });
+        return res.data;
+    },
+    postExtractionVerdict: async (body: ExtractionVerdictBody) => {
+        const res = await axios.post<LedgerEntry>(`${API_URL}/extraction-review/verdicts`, body);
         return res.data;
     },
     getDeckTemplateEnabled: async () => {
