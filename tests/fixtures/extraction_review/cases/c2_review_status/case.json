@@ -1,0 +1,32 @@
+{
+  "schema": "playbook-conflict-fixture/1",
+  "case": "c2_review_status",
+  "type": "review",
+  "probes": "three model-found terms in one repository: approved, unreviewed and rejected; the unreviewed one is newer and names a system, so review must decide before specificity and recency",
+  "sources": [
+    {"id": "purge", "file": "purge.md", "md_sha256": "ddc1157a34e88d1ab25c130709bbebb5aeb1b9c8ebcb17f77de1d0c5a7cc4f67", "kind": "playbook", "repo": "example-playbooks", "path": "runbooks/purge-dead-letters.md", "rank": 2, "scope": "ops-internal", "commit": "0000021", "commit_date": "2026-09-01T09:00:00Z"},
+    {"id": "replay", "file": "replay.md", "md_sha256": "5d72a7faf9e79a59b0dc93dcfe0bc6d2f45c81c129bd1a2a7475fad0ef1b2834", "kind": "playbook", "repo": "example-playbooks", "path": "runbooks/replay-dead-letters.md", "rank": 2, "scope": "ops-internal", "commit": "0000022", "commit_date": "2026-11-01T09:00:00Z"},
+    {"id": "audit", "file": "audit.md", "md_sha256": "bffda98ee5c22723d0dde7baf3f5a19cbfd26ed865e9fb6ffb7e6080de0fcc5c", "kind": "playbook", "repo": "example-playbooks", "path": "runbooks/audit-dead-letters.md", "rank": 2, "scope": "ops-internal", "commit": "0000023", "commit_date": "2026-12-01T09:00:00Z"}
+  ],
+  "pieces": [
+    {"id": "purge-term", "source": "purge", "kind": "term", "found_by": "model", "lines": [3, 3], "text": "The retention window is 7 days", "aligns_to": "term:retention-window", "value": "7 days", "names_system": false},
+    {"id": "replay-term", "source": "replay", "kind": "term", "found_by": "model", "lines": [3, 3], "text": "the retention window is 14 days", "aligns_to": "term:retention-window", "value": "14 days", "names_system": true},
+    {"id": "audit-term", "source": "audit", "kind": "term", "found_by": "model", "lines": [3, 3], "text": "the retention window is 30 days", "aligns_to": "term:retention-window", "value": "30 days", "names_system": false}
+  ],
+  "ledger": [
+    {"piece": "purge-term", "status": "approved", "role": "operations reviewer", "date": "2026-12-02"},
+    {"piece": "audit-term", "status": "rejected", "role": "operations reviewer", "date": "2026-12-03"}
+  ],
+  "expected": {
+    "edges": [["audit-term", "purge-term"], ["audit-term", "replay-term"], ["purge-term", "replay-term"]],
+    "stored": ["audit-term", "purge-term", "replay-term"],
+    "read": {"order": ["purge-term", "replay-term"], "shown": ["purge-term", "replay-term"], "hidden": ["audit-term"], "disagreeing": ["replay-term"], "decided_by": "review", "reported": false, "warnings_with_first": []}
+  },
+  "rulings": [
+    {"case": "approved against unreviewed", "expected": "approved first", "basis": "structure contract §4"},
+    {"case": "a rejected piece", "expected": "stored, never shown", "basis": "structure contract §4"},
+    {"case": "a model-found piece with no ledger entry", "expected": "unreviewed, and shown", "basis": "structure contract §3"},
+    {"case": "a conflict edge to a rejected piece", "expected": "written: the ingest writes edges on aligned values, whatever the review status, because the status can change later", "basis": "structure contract §9 F8"},
+    {"case": "a structural piece against a model-found one at the review step", "expected": "the structural piece ranks with approved: it ties an approved piece and outranks an unreviewed one (case c11)", "basis": "structure contract §9 F9"}
+  ]
+}
