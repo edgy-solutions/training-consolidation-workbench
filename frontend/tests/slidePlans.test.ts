@@ -151,6 +151,12 @@ describe('splitMarkdownAt', () => {
         expect(markdownBlocks('```\na\n\nb\n```\n\nafter')).toHaveLength(2);
         expect(markdownBlocks('~~~\na\n\n```\nb\n~~~\n\nafter')).toHaveLength(2);
     });
+    it('keeps a four-backtick fence open past an inner three-backtick line, with its blank line, as one block', () => {
+        const text = '````\na\n```\n\nb\n````\n\nafter';
+        const blocks = markdownBlocks(text);
+        expect(blocks).toHaveLength(2);
+        expect(text.slice(blocks[0].start, blocks[0].end)).toBe('````\na\n```\n\nb\n````');
+    });
     it('splits a table off whole', () => {
         const [before, after] = splitMarkdownAt(`Intro\n\n${TABLE}\n\nOutro`, 1);
         expect(before).toBe('Intro');
@@ -200,5 +206,10 @@ describe('linesUsed', () => {
         expect(linesUsed('- a\n\n- b\n## c', null)).toBe(3);
         expect(linesUsed('- ' + 'x'.repeat(25) + '\n- y', 10)).toBe(4);
         expect(linesUsed('', 10)).toBe(0);
+    });
+    it('does not count a heading, bullet or number marker toward the width of the line', () => {
+        expect(linesUsed('- ' + 'x'.repeat(10), 10)).toBe(1);
+        expect(linesUsed('# ' + 'x'.repeat(10), 10)).toBe(1);
+        expect(linesUsed('1. ' + 'x'.repeat(10), 10)).toBe(1);
     });
 });

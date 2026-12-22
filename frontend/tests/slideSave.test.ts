@@ -94,6 +94,51 @@ describe('updateNodePlans', () => {
         await useAppStore.getState().fetchStructure();
         expect(planOf().slide_plans!.plans[0].content_markdown).toBe('Typed');
     });
+
+    it('shows the stored slides and sends nothing more when the api reports a change elsewhere while the user edited again', async () => {
+        let fail!: (e: unknown) => void;
+        mocked.saveSlides.mockImplementationOnce(() => new Promise((_, r) => { fail = r; }));
+        mocked.getDraftStructure.mockResolvedValue([root, { ...dough, slide_plans: { rev: 5, plans: [plan(1, 'Theirs')], notice: null, stored: true } }]);
+        useAppStore.getState().updateNodePlans('sec-dough', [plan(1, 'A')]);
+        await vi.advanceTimersByTimeAsync(1000);
+        useAppStore.getState().updateNodePlans('sec-dough', [plan(1, 'B')]);
+        fail(stale());
+        await vi.advanceTimersByTimeAsync(0);
+        expect(planOf().slide_plans!.plans[0].content_markdown).toBe('Theirs');
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(mocked.saveSlides).toHaveBeenCalledTimes(1);
+        expect(planOf().slide_plans!.plans[0].content_markdown).toBe('Theirs');
+    });
+
+    it('clears the could-not-be-saved message when a later save lands', async () => {
+        mocked.saveSlides.mockRejectedValueOnce(unprocessable());
+        mocked.saveSlides.mockResolvedValueOnce({ rev: 3, content_markdown: 'y' });
+        useAppStore.getState().updateNodePlans('sec-dough', [plan(1, 'x')]);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(useAppStore.getState().planMessages['sec-dough']).toContain('plan 1: bad');
+        useAppStore.getState().updateNodePlans('sec-dough', [plan(1, 'y')]);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(mocked.saveSlides).toHaveBeenCalledTimes(2);
+        expect(useAppStore.getState().planMessages['sec-dough']).toBeUndefined();
+    });
+
+    it('drops the derived-slides notice and marks the slides stored as soon as the user edits', () => {
+        const derived = { ...dough, content_markdown: '', slide_plans: { rev: 0, plans: [plan(1, 'Knead.')], notice: 'Derived from the text.', stored: false } };
+        useAppStore.setState({ structure: [root, derived] });
+        useAppStore.getState().updateNodePlans('sec-dough', [plan(1, 'Knead more.')]);
+        expect(planOf().slide_plans!.notice).toBeNull();
+        expect(planOf().slide_plans!.stored).toBe(true);
+    });
+
+    it('keeps both the waiting slides and their preview text when the outline is read again', async () => {
+        mocked.getDraftStructure.mockResolvedValue([root, dough]);
+        mocked.saveSlides.mockResolvedValue({ rev: 3, content_markdown: '## Part 1\n\nTyped' });
+        useAppStore.setState({ structure: [root, { ...dough, content_markdown: 'Local preview.' }] });
+        useAppStore.getState().updateNodePlans('sec-dough', [plan(1, 'Typed')]);
+        await useAppStore.getState().fetchStructure();
+        expect(planOf().slide_plans!.plans[0].content_markdown).toBe('Typed');
+        expect(planOf().content_markdown).toBe('Local preview.');
+    });
 });
 
 describe('setSlideTarget', () => {
