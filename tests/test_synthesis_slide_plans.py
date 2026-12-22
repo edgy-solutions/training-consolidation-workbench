@@ -310,3 +310,108 @@ def test_a_save_made_while_synthesis_ran_is_kept_and_the_conflict_reported():
     assert len(g.saves) == 1 and g.reads == 1 and len(synth.calls) == 1  # no re-read, no second write
     assert g.statuses == [{"id": "n1", "status": "error", "error": SAVED_MEANWHILE}]
     assert "saved while it was being synthesized" in SAVED_MEANWHILE and "kept" in SAVED_MEANWHILE
+
+
+# ------------------------------------------- the guard on the write, a template, and the module's defaults ---
+
+class GuardedGraph(Graph):
+    """Answers the plan write by applying its WHERE clause to the stored plans and content, as the database would.
+
+    `meanwhile` is applied to the stored section right after it is read: a save made while the model ran."""
+
+    def __init__(self, row=None, meanwhile=None):
+        super().__init__(row)
+        self.stored = {"slide_plans": self.row["slide_plans"], "content_markdown": self.row["content_markdown"]}
+        self.meanwhile, self.written = meanwhile or {}, False
+
+    def execute_query(self, query, params=None):
+        if query == NODE_QUERY:
+            self.reads += 1
+            read = dict(self.row, **self.stored)
+            self.stored.update(self.meanwhile)
+            return [read]
+        if query == SAVE_SYNTHESIS_QUERY:
+            self.saves.append(params)
+            where = SAVE_SYNTHESIS_QUERY.split("WHERE", 1)[1].split("SET", 1)[0]
+            conditions = [c.strip() for c in where.split("\n  AND ")]  # each is evaluated as written, or refused
+            checks = {
+                "(($old IS NULL AND n.slide_plans IS NULL) OR n.slide_plans = $old)":
+                    lambda: ((params["old"] is None and self.stored["slide_plans"] is None)
+                             or self.stored["slide_plans"] == params["old"]),
+                "coalesce(n.content_markdown, '') = $old_content":
+                    lambda: (self.stored["content_markdown"] or "") == params["old_content"],
+                "true": lambda: True,
+            }
+            for c in conditions:
+                if c not in checks:
+                    raise AssertionError(f"the fake does not know the condition: {c}")
+            if not all(checks[c]() for c in conditions):
+                return []
+            self.stored.update(slide_plans=params["plans"], content_markdown=params["content"])
+            self.written = True
+            return [{"id": params["id"]}]
+        return super().execute_query(query, params)
+
+
+def test_nothing_changed_meanwhile_so_the_guarded_write_lands():
+    g = GuardedGraph()
+    service(g, StubSynth(good())).synthesize_node("n1", "go")
+    assert g.written and g.statuses == []
+
+
+def test_a_content_only_save_made_while_synthesis_ran_is_not_written_over():
+    g = GuardedGraph(meanwhile={"content_markdown": "a person typed this meanwhile"})  # the plans are untouched
+    service(g, StubSynth(good())).synthesize_node("n1", "go")
+    assert len(g.saves) == 1 and not g.written
+    assert g.stored["content_markdown"] == "a person typed this meanwhile" and g.stored["slide_plans"] is None
+    assert g.statuses == [{"id": "n1", "status": "error", "error": SAVED_MEANWHILE}]
+
+
+def test_a_plans_only_save_made_while_synthesis_ran_is_not_written_over():
+    g = GuardedGraph(meanwhile={"slide_plans": stored_json(1, "old text", [])})
+    service(g, StubSynth(good())).synthesize_node("n1", "go")
+    assert not g.written and g.statuses == [{"id": "n1", "status": "error", "error": SAVED_MEANWHILE}]
+
+
+MAPPING_YAML = """deck_template: 1
+template: t.pptx
+roles: {}
+capacities:
+  split: {words: 23}
+"""
+
+
+def test_the_model_is_given_the_configured_templates_capacities(tmp_path, monkeypatch):
+    from src.services import synthesis_service
+    path = tmp_path / "mapping.yaml"
+    path.write_text(MAPPING_YAML, encoding="utf-8")
+    monkeypatch.setattr(synthesis_service.deck_template, "configured_mapping", lambda *a, **k: path)
+    synth = StubSynth(good())
+    service(Graph(), synth).synthesize_node("n1", "go")
+    caps = synth.calls[0]["caps"]
+    assert caps["split"]["words"] == 23 and caps != capacities()
+
+
+def test_a_mapping_that_cannot_be_read_falls_back_to_the_default_capacities(monkeypatch):
+    from src.services import synthesis_service
+
+    def broken(*a, **k):
+        raise RuntimeError("the mapping is unreadable")
+
+    monkeypatch.setattr(synthesis_service.deck_template, "configured_mapping", broken)
+    g, synth = Graph(), StubSynth(good())
+    service(g, synth).synthesize_node("n1", "go")
+    assert synth.calls[0]["caps"] == capacities()
+    assert len(g.saves) == 1 and g.statuses == []
+
+
+def test_a_section_layout_that_is_not_a_slide_type_gives_documentary_for_an_unknown_type():
+    _, out = run({"slides": [slide(slide_type="poster")]}, target_slides=1, target_layout="not-a-layout")
+    assert out["slides"][0]["slide_type"] == "documentary"
+    _, out = run({"slides": [slide(slide_type="poster")]}, target_slides=1, target_layout="grid")
+    assert out["slides"][0]["slide_type"] == "grid"
+
+
+def test_without_a_target_the_model_is_asked_for_one_slide_per_source_slide():
+    synth, _ = run(ANSWER)
+    assert synth.generate.calls[0]["target_slides"] == len(SOURCES) == 2
