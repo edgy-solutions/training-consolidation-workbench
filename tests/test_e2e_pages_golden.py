@@ -45,3 +45,31 @@ def test_the_project_deck_holds_every_section_page():
     deck_ids = sorted(p["page_id"] for p in answer["deck"])
     section_ids = sorted(p["page_id"] for pages in answer["sections"].values() for p in pages)
     assert set(section_ids) <= set(deck_ids)
+
+
+class _WorldGraph:
+    """The two reads preview_pages makes, answered from the e2e world."""
+
+    def __init__(self, data):
+        self.data = data
+
+    def execute_query(self, query, params=None):
+        from src.publishing import render
+        if query == render.PROJECT_QUERY:
+            return [{"title": self.data["project"]["title"], "deck_ids": self.data["project"]["deck_ids"]}]
+        if query == render.COURSE_NODES_QUERY:
+            return [dict(n) for n in self.data["nodes"]]
+        raise AssertionError(f"unexpected query {query!r}")
+
+
+def test_the_golden_script_answers_what_preview_pages_answers_for_the_world(monkeypatch):
+    """The script copies preview_pages by hand; this ties the copy to the real function."""
+    from src.publishing import pagination, render
+    from tests.deck_fixtures import WorldLookup, world_data
+
+    mod = _script()
+    data = world_data()
+    monkeypatch.setattr(render, "_lookup_and_resolver", lambda *a, **k: (WorldLookup(), None))
+    real = render.preview_pages(data["project"]["id"], neo4j_client=_WorldGraph(data), reader=None, mapping=None)
+    assert real["deck"] is not None and real["sections"], "the real answer is empty: the comparison would be vacuous"
+    assert mod.world_answer(pagination.capacities(None)) == real
