@@ -154,8 +154,18 @@ def test_each_plan_uses_its_own_types_capacity():
     assert len(plan_pages([plan(body, "hero")], CAPS)) > 1
 
 
-def test_the_section_title_stands_in_for_an_empty_plan_title():
-    assert plan_pages([plan("- a", title="")], CAPS, section_title="Sec")[0].title == "Sec"
+def test_an_untitled_plan_has_no_title_on_its_first_page_or_its_continuations():
+    body = "\n".join(f"- point {i}" for i in range(12))
+    pages = plan_pages([plan(body, title="")], CAPS)
+    assert len(pages) >= 2
+    assert [p.title for p in pages] == [""] * len(pages)
+
+
+def test_a_titled_plans_continuation_is_still_titled_with_the_suffix():
+    body = "\n".join(f"- point {i}" for i in range(12))
+    pages = plan_pages([plan(body, title="Pumps")], CAPS)
+    assert len(pages) >= 2 and pages[0].title == "Pumps"
+    assert [p.title for p in pages[1:]] == ["Pumps" + CONT_SUFFIX] * (len(pages) - 1)
 
 
 def spec(**fields):
