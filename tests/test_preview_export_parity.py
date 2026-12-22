@@ -72,8 +72,7 @@ def test_the_preview_pages_of_a_leaf_are_its_pages_in_the_deck(tmp_path, name, b
         node = nodes[leaf.id]
         if name == "long" and leaf.figure is None:  # the builder edits the leaf after building; read the node the same way
             node = {**node, "content_markdown": leaf.body}
-        preview = plan_pages(plans_view(node)["plans"], caps, section_id=leaf.id, roles=mapping.roles,
-                             section_title=node["title"])
+        preview = plan_pages(plans_view(node)["plans"], caps, section_id=leaf.id, roles=mapping.roles)
         deck = [p for p in pages if p.section_id == leaf.id]
         assert deck, leaf.id
         key = lambda p: (p.page_id, p.title, p.body, p.figure, p.role, p.slide_type, p.sources, p.continued)
@@ -172,15 +171,21 @@ def test_a_template_with_capacities_changes_the_page_count_in_the_preview_and_th
     assert [_key(p) for p in by_template["deck"]] != [_key(p) for p in by_default["deck"]]
 
 
-def test_a_plan_without_a_title_is_titled_by_its_section_in_the_preview():
+def test_an_untitled_plan_has_no_title_on_any_page_in_the_preview_the_deck_or_the_pptx(tmp_path):
     data = _untitled_first_plan(plans_course_data())
-    pages = _preview(data, None)["sections"]["n-pumps"]
-    assert pages[0]["title"] == "Hydraulic Pumps"
+    mapping = load_mapping(_mapping(tmp_path, "capacities"))
+    preview = _preview(data, mapping)
+    plan_id = json.loads(next(n for n in data["nodes"] if n["id"] == "n-pumps")["slide_plans"])["plans"][0]["id"]
+    in_section = [p for p in preview["sections"]["n-pumps"] if p["plan_id"] == plan_id]
+    in_deck = [(i, p) for i, p in enumerate(preview["deck"]) if p["plan_id"] == plan_id]
+    assert len(in_section) >= 2 and len(in_deck) >= 2
+    assert [p["title"] for p in in_section] == [""] * len(in_section)
+    assert [p["title"] for _, p in in_deck] == [""] * len(in_deck)
+    out = export_deck(_course_of(data), mapping.path, tmp_path / "untitled.pptx", resolver())
+    slides = list(Presentation(str(out)).slides)
+    assert [_title(slides[i]) for i, _ in in_deck] == [""] * len(in_deck)
 
 
-@pytest.mark.xfail(strict=True, reason="bug: a plan saved with an empty title is titled by its section in the preview "
-                   "(plan_pages section_title) but has the empty title in the deck and export (course.py builds Plan "
-                   "title ''), so the preview and the export disagree")
 def test_an_untitled_plan_has_the_same_title_in_the_preview_and_the_deck():
     data = _untitled_first_plan(plans_course_data())
     preview = _preview(data, None)

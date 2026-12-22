@@ -413,7 +413,7 @@ def _plan_pages(plan_id, title, slide_type, segments, caps, section_id, roles, s
             fig = figure if ci == 0 else None
             first = not pages
             p = Page(f"{plan_id}:{len(pages) + 1}", page_role(slide_type, fig is not None, roles),
-                     title if first else title + CONT_SUFFIX, chunk, slide_type, plan_id, section_id, fig,
+                     title if first or not title else title + CONT_SUFFIX, chunk, slide_type, plan_id, section_id, fig,
                      list(sources), "", not first, list(refs or []), leaf, item, si)
             if leaf is not None:
                 p.notes = notes_text(replace(leaf, notes=(leaf_notes or "") if first else "", sources=list(refs or [])))
@@ -426,11 +426,11 @@ def _segments(title, markdown):
     return [(drop_repeated_title(title, body), fig) for body, fig in figure_segments(markdown)]
 
 
-def plan_pages(plans, caps, section_id=None, roles=None, section_title=None) -> List[Page]:
+def plan_pages(plans, caps, section_id=None, roles=None) -> List[Page]:
     """Pages for plans given as dicts (id, title, slide_type, content_markdown, source_slide_ids), in order."""
     out: List[Page] = []
     for p in plans:
-        title = p.get("title") or section_title or ""
+        title = p.get("title") or ""
         out += _plan_pages(p["id"], title, p.get("slide_type") if p.get("slide_type") in SLIDE_TYPES else "documentary",
                            _segments(title, p.get("content_markdown") or ""), caps, section_id, roles, p.get("source_slide_ids") or [])
     return out
