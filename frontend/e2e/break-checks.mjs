@@ -170,6 +170,10 @@ const CHECKS = [
       find: 'axios.get<PagesView', replace: 'axios.post<PagesView' },
     { id: 'Q9', what: 'alert when the pages cannot be fetched', file: 'src/store.ts',
       find: '        answer = null;\n    } finally {\n        pagesBusy', replace: "        alert('pages failed'); answer = null;\n    } finally {\n        pagesBusy" },
+    { id: 'Q10', what: 'never hand the re-paginated cards to the inspector', file: 'src/components/SlideCards.tsx',
+      find: '                if (answer) useAppStore.getState().setLivePages(node.id, stampSection(answer.pages, node.id));\n', replace: '' },
+    { id: 'Q11', what: 'list a section in the inspector by its saved text, not its pages', file: 'src/components/SlideInspector.tsx',
+      find: '.filter(n => framesFor(n.id, pages, livePages).length > 0 || n.id === activeNodeId)', replace: '.filter(n => n.content_markdown || n.id === activeNodeId)' },
     // The extraction review screen.
     { id: 'X1', what: 'show the decided pieces in To review', file: REVIEW,
       find: 'api.getExtractionQueue(t)', replace: "api.getExtractionQueue('decided')" },

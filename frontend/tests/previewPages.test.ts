@@ -64,6 +64,12 @@ describe('the course view', () => {
     it('is empty before the first answer', () => {
         expect(courseRows(null, ['a'], {})).toEqual({ rows: [], problems: [] });
     });
+
+    it('with no deck, lists a section with unsaved edits by its live pages', () => {
+        const pages = view({ a: [page('a/1:1')], b: [page('b/1:1')] }, null);
+        const live = { a: [page('a/1:1'), page('a/1:2', { continued: true })] };
+        expect(courseRows(pages, ['a', 'b'], live).rows.map(p => p.page_id)).toEqual(['a/1:1', 'a/1:2', 'b/1:1']);
+    });
 });
 
 describe('the store keeps the pages', () => {
@@ -120,5 +126,96 @@ describe('the store keeps the pages', () => {
         expect(useAppStore.getState().livePages).toEqual({});
         // the saved pages show the live ones at once, before the next answer
         expect(useAppStore.getState().pages?.sections['sec-dough']).toHaveLength(2);
+    });
+
+    // GET /draft/pages held open until the test lets it go.
+    const held = () => {
+        const out: Array<(v: PagesView) => void> = [];
+        mocked.getDraftPages.mockImplementation(() => new Promise<PagesView>(r => { out.push(r); }));
+        return out;
+    };
+    const ask = async () => {
+        await useAppStore.getState().fetchStructure();
+        await vi.advanceTimersByTimeAsync(600);
+    };
+    const secPages = (id: string) => view({ 'sec-dough': [page(id)] });
+
+    it('asks again when a save lands while a request is out, and keeps only the newer answer', async () => {
+        const out = held();
+        const seen: Array<string | undefined> = [];
+        const unsub = useAppStore.subscribe(s => { seen.push(s.pages?.sections['sec-dough']?.[0]?.page_id); });
+        await ask();
+        expect(out).toHaveLength(1);
+        await ask(); // asked again while the first is out
+        expect(out).toHaveLength(1);
+        out[0](secPages('first'));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocked.getDraftPages).toHaveBeenCalledTimes(2);
+        expect(seen).not.toContain('first'); // the old answer is never shown, even in between
+        out[1](secPages('second'));
+        await vi.advanceTimersByTimeAsync(0);
+        unsub();
+        expect(useAppStore.getState().pages?.sections['sec-dough'][0].page_id).toBe('second');
+        expect(seen).not.toContain('first');
+    });
+
+    it('does not show an answer for a project the user has left', async () => {
+        const out = held();
+        useAppStore.setState({ pages: view({ keep: [page('keep/1:1')] }) });
+        await ask();
+        useAppStore.setState({ projectId: 'other-project' });
+        out[0](secPages('left'));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(useAppStore.getState().pages?.sections.keep).toHaveLength(1);
+        expect(useAppStore.getState().pages?.sections['sec-dough']).toBeUndefined();
+    });
+
+    describe('around a save', () => {
+        const live = [page('sec-dough/1:1'), page('sec-dough/1:2', { continued: true })];
+
+        it('keeps the live pages while a second edit is waiting when the first save lands', async () => {
+            let finish!: (v: { rev: number; content_markdown: string }) => void;
+            mocked.saveSlides.mockImplementationOnce(() => new Promise(r => { finish = r; }));
+            useAppStore.setState({ pages: secPages('saved') });
+            useAppStore.getState().updateNodePlans('sec-dough', plans);
+            await vi.advanceTimersByTimeAsync(1000); // the first save is out
+            useAppStore.getState().updateNodePlans('sec-dough', [{ ...plans[0], content_markdown: 'More.' }]);
+            useAppStore.getState().setLivePages('sec-dough', live);
+            finish({ rev: 1, content_markdown: 'Knead.' });
+            await vi.advanceTimersByTimeAsync(0);
+            expect(useAppStore.getState().livePages['sec-dough']).toEqual(live);
+            expect(useAppStore.getState().pages?.sections['sec-dough'][0].page_id).toBe('saved');
+            mocked.saveSlides.mockResolvedValue({ rev: 2, content_markdown: 'More.' });
+            await vi.advanceTimersByTimeAsync(1500); // let the second save land, leaving nothing pending
+        });
+
+        it('asks for the pages again after a save lands', async () => {
+            mocked.saveSlides.mockResolvedValue({ rev: 1, content_markdown: 'Knead.' });
+            useAppStore.getState().updateNodePlans('sec-dough', plans);
+            await vi.advanceTimersByTimeAsync(1000);
+            expect(mocked.saveSlides).toHaveBeenCalledTimes(1);
+            expect(mocked.getDraftPages).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(500);
+            expect(mocked.getDraftPages).toHaveBeenCalledTimes(1);
+        });
+
+        it('drops the live pages when the api reports the section changed elsewhere', async () => {
+            mocked.saveSlides.mockRejectedValue(Object.assign(new Error('409'), {
+                isAxiosError: true, response: { status: 409, data: { detail: { reason: 'stale', rev: 5 } } },
+            }));
+            useAppStore.getState().updateNodePlans('sec-dough', plans);
+            useAppStore.getState().setLivePages('sec-dough', live);
+            expect(useAppStore.getState().livePages['sec-dough']).toEqual(live);
+            await vi.advanceTimersByTimeAsync(1000);
+            expect(mocked.saveSlides).toHaveBeenCalledTimes(1);
+            expect(useAppStore.getState().livePages['sec-dough']).toBeUndefined();
+        });
+    });
+
+    it('empties the pages and the live pages when the discipline changes', () => {
+        useAppStore.setState({ pages: secPages('x'), livePages: { 'sec-dough': [page('y')] } });
+        useAppStore.getState().setDiscipline('other');
+        expect(useAppStore.getState().pages).toBeNull();
+        expect(useAppStore.getState().livePages).toEqual({});
     });
 });

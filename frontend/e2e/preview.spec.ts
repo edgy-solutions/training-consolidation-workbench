@@ -201,3 +201,48 @@ test('Q9: a refused GET /draft/pages leaves the preview without pages and shows 
     await expect(page.getByRole('alert')).toHaveCount(0);
     expect(alerts).toEqual([]);
 });
+
+test('Q10: a card edit that changes the page count shows in the inspector before the save lands', async ({ page, fake }) => {
+    const wheelFive = CASES['wheel-five'].plans[0];
+    const node = fake.node(SEC.wheels);
+    node.content_markdown = wheelFive.content_markdown;
+    node.status = 'complete';
+    fake.delayNext('PUT', '/draft/node/slides', 6_000); // the save does not land while the test looks
+    await openApp(page);
+    await openPreview(page);
+    await expect(frames(page, SEC.wheels)).toHaveCount(1);
+
+    await cards(page).getByText('Spin and check again').click();
+    await page.keyboard.press('End');
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => r(null))));
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Repeat for the next spoke');
+
+    // Only the re-pagination of the plans on screen can say two: the stored plans still make one page.
+    await expect(frames(page, SEC.wheels)).toHaveCount(2, { timeout: 2_500 });
+    await expect(frames(page, SEC.wheels).nth(1).getByTestId('continued')).toBeVisible();
+    expect(fake.node(SEC.wheels).slide_plans_stored).toBeUndefined();
+});
+
+test('Q11: the inspector lists a section by its pages, not by its saved text', async ({ page, fake }) => {
+    const plan = (id: string): FakePlan => ({
+        id: `${id}/1`, title: TITLE_OF[id], slide_type: 'documentary', content_markdown: 'Page text.', source_slide_ids: [], origin: 'edited',
+    });
+    const TITLE_OF: Record<string, string> = { [SEC.intro]: 'Welcome to the Workshop', [SEC.safety]: 'Sharp Tools and Hot Ovens' };
+    // saved text but no pages
+    const noPages = fake.node(SEC.safety);
+    noPages.content_markdown = 'Saved text with no pages.';
+    noPages.status = 'complete';
+    noPages.slide_plans_stored = { rev: 1, plans: [] };
+    // pages but no saved text
+    const noText = fake.node(SEC.intro);
+    noText.content_markdown = '';
+    noText.status = 'complete';
+    noText.slide_plans_stored = { rev: 1, plans: [plan(SEC.intro)] };
+    await openApp(page);
+    await openPreview(page); // the wheels section is the one open
+    await expect(frames(page, SEC.intro)).toHaveCount(1);
+    await expect(inspector(page, SEC.intro)).toBeVisible();
+    await expect(inspector(page, SEC.safety)).toHaveCount(0);
+    await expect(inspector(page, SEC.wheels)).toBeVisible();
+});
