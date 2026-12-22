@@ -34,7 +34,7 @@ def world_answer(caps) -> dict:
     sections = {}
     for node, _ in iter_leaf_nodes(project, nodes):
         sections[node["id"]] = [pagination.page_json(p) for p in pagination.plan_pages(
-            plans_view(node)["plans"], caps, section_id=node["id"], section_title=node.get("title"))]
+            plans_view(node)["plans"], caps, section_id=node["id"])]
     course = build_course(project, nodes, WorldLookup())
     deck = [pagination.page_json(p) for p in pagination.deck_pages(course, None)]
     return {"sections": sections, "deck": deck, "problems": [], "capacities": pagination.capacities_json(caps)}
