@@ -133,7 +133,7 @@ def preview_pages(project_id, *, neo4j_client, reader, mapping=None) -> dict:
     for node, _ in iter_leaf_nodes(project, nodes):
         view = plans_view(node)
         sections[node["id"]] = [pagination.page_json(p) for p in pagination.plan_pages(
-            view["plans"], caps, section_id=node["id"], roles=roles, section_title=node.get("title"))]
+            view["plans"], caps, section_id=node["id"], roles=roles)]
     lookup, _ = _lookup_and_resolver(neo4j_client, None, reader, project["deck_ids"])
     deck, problems = None, []
     try:
