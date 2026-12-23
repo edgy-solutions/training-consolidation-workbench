@@ -1,0 +1,107 @@
+{
+  "slide_type": "documentary",
+  "slides": [
+    {
+      "figures": [
+        "fixture://images/895392accf24--slide_4_img_0.png"
+      ],
+      "layout": "concept-with-figure",
+      "notes": "Presenter note for the documentary section.\nSources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for documentary",
+      "pictures": 1,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Inspection steps"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "Check step 1",
+            "Check step 2",
+            "Check step 3",
+            "Check step 4",
+            "Check step 5"
+          ]
+        },
+        {
+          "idx": 3,
+          "picture": true
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for documentary",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Inspection steps (cont.)"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "Check step 6",
+            "Check step 7",
+            "Check step 8"
+          ]
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for documentary",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            ""
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "Untitled step 1",
+            "Untitled step 2",
+            "Untitled step 3",
+            "Untitled step 4",
+            "Untitled step 5"
+          ]
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for documentary",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            ""
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "Untitled step 6",
+            "Untitled step 7"
+          ]
+        }
+      ],
+      "tables": []
+    }
+  ],
+  "template": "type-roles"
+}

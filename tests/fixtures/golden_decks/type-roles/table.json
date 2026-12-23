@@ -1,0 +1,109 @@
+{
+  "slide_type": "table",
+  "slides": [
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Presenter note for the table section.\nSources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for table",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Reference values"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "Values as measured."
+          ]
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for table",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Reference values (cont.)"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "| Item | Value | Unit |",
+            "|---|---|---|",
+            "| Item 1 | 10 | mm |",
+            "| Item 2 | 20 | mm |",
+            "| Item 3 | 30 | mm |",
+            "| Item 4 | 40 | mm |",
+            "| Item 5 | 50 | mm |",
+            "| Item 6 | 60 | mm |",
+            "| Item 7 | 70 | mm |",
+            "| Item 8 | 80 | mm |"
+          ]
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for table",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Reference values (cont.)"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "| Item | Value | Unit |",
+            "|---|---|---|",
+            "| Item 9 | 90 | mm |",
+            "| Item 10 | 100 | mm |",
+            "| Item 11 | 110 | mm |"
+          ]
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [
+        "fixture://images/895392accf24--slide_4_img_0.png"
+      ],
+      "layout": "concept-with-figure",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for table",
+      "pictures": 1,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Reference chart"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "The same values, charted."
+          ]
+        },
+        {
+          "idx": 3,
+          "picture": true
+        }
+      ],
+      "tables": []
+    }
+  ],
+  "template": "type-roles"
+}
