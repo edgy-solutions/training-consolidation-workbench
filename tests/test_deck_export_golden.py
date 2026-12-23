@@ -111,3 +111,119 @@ def test_render_anyway_is_marked_only_when_set(tmp_path):
     marked = Presentation(str(_out(tmp_path, "q.pptx", golden_course(), render_anyway=True))).core_properties.comments
     assert "render_anyway" not in plain
     assert marked == plain + " render_anyway=yes" and len(marked) < 255
+
+
+# ---- reporting, role validation and the digest follow the template
+
+import yaml  # noqa: E402
+
+from src.publishing.deck_export import DeckExportError, validate  # noqa: E402
+from src.publishing.pagination import deck_pages  # noqa: E402
+from tests.deck_fixtures import copy_standin, plans_course  # noqa: E402
+
+
+def _template(tmp_path, edit):
+    path = copy_standin(tmp_path / "tpl")
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    edit(raw)
+    path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    return path
+
+
+def test_one_failed_image_used_in_two_sections_is_reported_once_per_section(tmp_path):
+    course = golden_course()
+    leaves = list(iter_leaves(course))
+    fig = next(l.figure for l in leaves if l.figure)
+    for l in leaves[:2]:
+        l.figure = fig
+    titles = {l.title for l in leaves if l.figure}
+    assert len(titles) >= 2
+
+    def missing(ref):
+        return None
+
+    with pytest.raises(DeckExportError) as e:
+        export_deck(course, DEFAULT_MAPPING, tmp_path / "x.pptx", missing)
+    reported = [p for p in e.value.problems if fig.ref in p]
+    assert len(reported) == len(titles)
+    assert all(any(f"'{t}'" in p for p in reported) for t in titles)
+
+
+def test_the_roles_a_deck_needs_are_those_of_the_templates_pages(tmp_path):
+    """With a split role that maps an image, the plans course never needs 'concept-with-figure'."""
+    course = plans_course()
+    split = {"layout": "concept-with-figure", "placeholders": {"title": 0, "body": 1, "image": 3, "notes": "notes-page"}}
+    hero = {"layout": "section", "placeholders": {"title": 0, "body": 1, "notes": "notes-page"}}
+
+    def typed(raw):
+        raw["roles"]["split"], raw["roles"]["hero"] = split, hero
+
+    mapping = load_mapping(_template(tmp_path / "a", typed))
+    needed = {p.role for p in deck_pages(course, mapping)}
+    assert "concept-with-figure" not in needed and {"split", "hero"} <= needed
+
+    def typed_without_figure_role(raw):
+        typed(raw)
+        del raw["roles"]["concept-with-figure"]
+
+    trimmed = load_mapping(_template(tmp_path / "b", typed_without_figure_role))
+    assert validate(trimmed, course) == []
+    export_deck(course, trimmed.path, tmp_path / "ok.pptx", resolver())
+
+
+def test_a_role_the_deck_needs_and_the_template_leaves_out_is_refused(tmp_path):
+    course = plans_course()
+
+    def drop(raw):
+        del raw["roles"]["concept"]
+
+    mapping = load_mapping(_template(tmp_path, drop))
+    assert "role 'concept' is not mapped" in validate(mapping, course)
+    with pytest.raises(DeckExportError):
+        export_deck(course, mapping.path, tmp_path / "x.pptx", resolver())
+
+
+def test_the_digest_follows_the_templates_capacities(tmp_path):
+    course = plans_course()
+    plain = load_mapping(_template(tmp_path / "a", lambda raw: None))
+    sized = load_mapping(_template(tmp_path / "b", lambda raw: raw.update(
+        capacities={"documentary": {"lines": 4}, "split": {"lines": 3, "words": 20}})))
+    assert len(deck_pages(course, sized)) != len(deck_pages(course, plain))
+    assert deck_digest(course, {}, mapping=sized) != deck_digest(course, {}, mapping=plain)
+    assert deck_digest(course, {}, mapping=plain) == deck_digest(course, {}, mapping=plain)
+    out = export_deck(course, sized.path, tmp_path / "s.pptx", resolver())
+    assert Presentation(str(out)).core_properties.comments == f"deck_export/1 slides_sha256={course.slides_sha256}"
+
+
+def test_a_leaf_that_embeds_one_broken_image_twice_is_reported_once(tmp_path):
+    from src.publishing.course import Plan
+    course = plans_course()
+    leaf = next(iter_leaves(course))
+    ref = "broken-figure-ref"
+    leaf.plans = [Plan(f"{leaf.id}/1", leaf.title, "documentary",
+                       f"first part\n\n![a]({ref})\n\nsecond part\n\n![b]({ref})\n\nthird part", list(leaf.sources))]
+    pages = [p for p in deck_pages(course, load_mapping(DEFAULT_MAPPING)) if p.figure == ref]
+    assert len(pages) == 2 and len({p._leaf.title for p in pages}) == 1
+
+    with pytest.raises(DeckExportError) as e:
+        export_deck(course, DEFAULT_MAPPING, tmp_path / "x.pptx", lambda r: None)
+    assert len([p for p in e.value.problems if ref in p]) == 1
+
+
+def test_the_export_writes_the_digest_of_the_template_it_used(tmp_path):
+    course = plans_course()
+    plain_path = _template(tmp_path / "a", lambda raw: None)
+    sized_path = _template(tmp_path / "b", lambda raw: raw.update(
+        capacities={"documentary": {"lines": 4}, "split": {"lines": 3, "words": 20}}))
+    sized = load_mapping(sized_path)
+
+    def written(path, name):
+        out = export_deck(course, path, tmp_path / name, resolver())
+        return Presentation(str(out)).core_properties.comments
+
+    plain_written, sized_written = written(plain_path, "p.pptx"), written(sized_path, "s.pptx")
+    assert plain_written != sized_written
+    # computed on its own, not read back from course.slides_sha256 (which the export sets from the same value)
+    expected = deck_digest(course, {r: resolver()(r) for r in {p.figure for p in deck_pages(course, sized) if p.figure}},
+                           mapping=sized)
+    assert sized_written == f"deck_export/1 slides_sha256={expected}"

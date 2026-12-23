@@ -4,7 +4,7 @@ from src.publishing.image_ids import ImageRefError
 
 from src.publishing.course import (
     DeckExportError, FixtureImageResolver, MinioImageResolver, ReaderLookup, Section, SourceRef, build_course,
-    course_concepts, format_citation, iter_leaves, iter_slides, split_body_and_figure,
+    course_concepts, deck_slides, format_citation, iter_leaves, iter_slides, split_body_and_figure,
 )
 from tests.deck_fixtures import COURSE_ID, image_id, reader
 
@@ -97,9 +97,13 @@ def test_unknown_source_slide():
     assert any("'nope'" in p for p in problems([node("a", sources=["nope"])]))
 
 
-def test_two_image_references_fail():
-    p = problems([node("a", body="t ![a](x/images/1.png) and {{slide_1_img_0}}")])
-    assert any("2 image references" in x for x in p)
+def test_a_second_image_starts_a_continuation_slide():
+    # 0.1.18 (approved design section 2): two image references are no longer an export error.
+    c = build([node("a", body="t ![a](x/images/1.png)\n\nmore {{slide_1_img_0}}")])
+    pages = [(r, i) for r, i in deck_slides(c) if getattr(i, "id", None) == "a"]
+    assert [i.figure.ref for _, i in pages] == ["x/images/1.png", "slide_1_img_0"]
+    assert [r for r, _ in pages] == ["concept-with-figure", "concept-with-figure"]
+    assert [i.title for _, i in pages] == ["a", "a (cont.)"]
 
 
 def test_all_problems_collected():

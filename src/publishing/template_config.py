@@ -19,6 +19,7 @@ from src.publishing.deck_export import (
     DECK_TEMPLATE_VERSION, IMAGE_TYPES, RETIRED_FIELDS, ROLES, _all_layouts, _resolve_layout, export_deck, load_mapping,
     validate_mapping,
 )
+from src.publishing.pagination import SLIDE_TYPES
 
 # python-pptx does not clone these onto a new slide (iter_cloneable_placeholders), so a field mapped to one
 # could never be filled.
@@ -36,7 +37,7 @@ class TemplateRejected(DeckExportError):
 
 def role_spec() -> Dict[str, dict]:
     """Per role the required and optional fields. The validator also demands the title slide's subtitle."""
-    spec = {r: {"required": list(s["required"]), "optional": list(s["optional"])} for r, s in ROLES.items()}
+    spec = {r: {"required": list(s["required"]), "optional": list(s["optional"])} for r, s in ROLES.items() if r not in SLIDE_TYPES}
     spec["title"]["required"].append("body")
     spec["title"]["optional"].remove("body")
     return spec
@@ -121,7 +122,7 @@ def check_and_save(pptx_bytes, roles, filename, saved_by, minio=None) -> dict:
         body = {"deck_template": DECK_TEMPLATE_VERSION, "template": "template.pptx", "roles": roles}
         (tmp / "deck-template.yaml").write_text(yaml.safe_dump(body, sort_keys=False), encoding="utf-8")
         mapping = load_mapping(tmp / "deck-template.yaml")
-        problems += validate_mapping(mapping, list(ROLES))
+        problems += validate_mapping(mapping, [r for r in ROLES if r not in SLIDE_TYPES])
 
         for role, spec in roles.items():
             if role not in ROLES:

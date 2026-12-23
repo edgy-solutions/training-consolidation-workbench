@@ -8,14 +8,17 @@ from fastapi.responses import FileResponse
 from src.publishing import deck_template, template_config
 from src.publishing.course import DeckExportError
 from src.publishing.deck_export import load_mapping, mapping_warnings
-from src.publishing.render import FORMATS, output_filename, render_readiness
+from src.publishing import pagination
+from src.publishing.render import FORMATS, output_filename, preview_pages, render_readiness
 from src.publishing.image_ids import list_generated_objects
 from src.publishing.render_jobs import create_job, job_file, read_job, run_job
 from src.services import outline_jobs
 from src.auth.security import get_current_user, optional_bearer, store_writes_on, deck_template_ui_on, alignment_review_ui_on, extraction_review_ui_on, extraction_review_writes_on, review_scopes_for, User, can_review, can_configure_templates, DeciderUnavailable
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List, Dict, Any, Literal, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StrictInt
+from src.workbench.slide_plans import joined_markdown, plans_view, stored_json, validate_plans
+from src.publishing.pagination import SLIDE_TYPES
 import os
 import json
 import asyncio
@@ -890,6 +893,7 @@ READ_ONLY_POSTS = {
     "/source/embedded-images-for-slides",  # lists and presigns source images: reads MinIO
     "/source/resolve-image-urls",  # presigns source images: reads MinIO
     "/settings/deck-template/inspect",  # reads an uploaded file and answers; stores nothing
+    "/draft/paginate",  # paginates the plans given; reads the configured template mapping; stores nothing
 }
 
 # Mutating routes held by their own switch instead of require_store_writes, each with the guard it must carry (same test).
@@ -1718,6 +1722,7 @@ def get_draft_structure(project_id: str, current_user: User = Depends(get_curren
            coalesce(n.is_placeholder, false) as is_placeholder,
            coalesce(n.section_type, 'technical') as section_type,
            n.target_layout as target_layout,
+           n.slide_plans as slide_plans, n.slide_target as slide_target,
            coalesce(n.level, 0) as level,
            coalesce(n.also_relevant_ids, []) as also_relevant_ids,
            n.source_slide_ids as source_order,
@@ -1787,9 +1792,133 @@ def get_draft_structure(project_id: str, current_user: User = Depends(get_curren
             is_placeholder=row.get("is_placeholder") or False,
             section_type=row.get("section_type", "technical"),
             target_layout=row.get("target_layout") or "documentary",
+            slide_plans=plans_view({"id": row["id"], "title": row["title"], "content_markdown": row["content"],
+                                    "target_layout": row.get("target_layout"), "source_refs": source_ids,
+                                    "slide_plans": row.get("slide_plans")}),
+            slide_target=row.get("slide_target"),
             level=row.get("level", 0)
         ))
     return nodes
+
+
+# --- slide plans: what a section is paginated into (docs/contracts/deck-template.md; src/workbench/slide_plans.py)
+
+NODE_PLANS_QUERY = """
+MATCH (t:TargetNode {id: $id})
+OPTIONAL MATCH (t)-[:DERIVED_FROM]->(s:Slide)
+RETURN t.title AS title, t.content_markdown AS content_markdown, t.slide_plans AS slide_plans,
+       t.target_layout AS target_layout, t.source_slide_ids AS source_order, collect(distinct s.id) AS source_refs
+"""
+
+# The write holds only if the plans and the content are still the ones read (a compare-and-set).
+SAVE_PLANS_QUERY = """
+MATCH (t:TargetNode {id: $id})
+WHERE (($old IS NULL AND t.slide_plans IS NULL) OR t.slide_plans = $old)
+  AND coalesce(t.content_markdown, '') = $old_content
+SET t.slide_plans = $plans, t.content_markdown = $content
+RETURN t.id AS id
+"""
+
+SET_SLIDE_TARGET_QUERY = """
+MATCH (t:TargetNode {id: $id})
+SET t.slide_target = $target
+RETURN t.id AS id
+"""
+
+
+class SlidesBody(BaseModel):
+    node_id: str
+    rev: int
+    plans: List[Dict[str, Any]]
+
+
+class SlideTargetBody(BaseModel):
+    node_id: str
+    slide_target: Optional[StrictInt] = Field(None, ge=1, le=64)
+
+
+class PaginateBody(BaseModel):
+    plans: List[Dict[str, Any]]
+    default_type: Optional[str] = None
+
+
+def _read_template_mapping():
+    """The configured template's mapping, or None when it cannot be read (the defaults then apply)."""
+    try:
+        return load_mapping(deck_template.configured_mapping())
+    except Exception as e:
+        print(f"WARN: pagination: the configured deck template mapping could not be read: {e}")
+        return None
+
+
+def _node_for_plans(node_id):
+    rows = neo4j_client.execute_query(NODE_PLANS_QUERY, {"id": node_id})
+    if not rows:
+        raise HTTPException(status_code=404, detail="Node not found")
+    r = rows[0]
+    return {"id": node_id, "title": r.get("title") or "", "content_markdown": r.get("content_markdown"),
+            "target_layout": r.get("target_layout"), "slide_plans": r.get("slide_plans"),
+            "source_refs": ordered_sources(r.get("source_refs") or [], r.get("source_order"))}
+
+
+@app.put("/draft/node/slides", dependencies=[Depends(require_store_writes)])
+def save_node_slides(body: SlidesBody, current_user: User = Depends(get_current_user)):
+    """Saves a section's slide plans and the content_markdown they join to, if `rev` is still the stored one."""
+    _require_owned(current_user.id, body.node_id)
+    node = _node_for_plans(body.node_id)
+    current = plans_view(node)
+    if body.rev != current["rev"]:
+        raise HTTPException(status_code=409, detail={"reason": "stale", "rev": current["rev"]})
+    plans = [dict(p) for p in body.plans]
+    problems = validate_plans(plans, node["source_refs"])
+    if problems:
+        raise HTTPException(status_code=422, detail={"problems": problems})
+    joined = joined_markdown(node["title"], plans)
+    rev = body.rev + 1
+    rows = neo4j_client.execute_query(SAVE_PLANS_QUERY, {
+        "id": body.node_id, "old": node["slide_plans"] or None, "old_content": node["content_markdown"] or "",
+        "plans": stored_json(rev, joined, plans), "content": joined})
+    if not rows:
+        raise HTTPException(status_code=409, detail={"reason": "stale", "rev": current["rev"]})
+    return {"status": "success", "node_id": body.node_id, "rev": rev, "content_markdown": joined}
+
+
+@app.put("/draft/node/slide-target", dependencies=[Depends(require_store_writes)])
+def save_slide_target(body: SlideTargetBody, current_user: User = Depends(get_current_user)):
+    """How many output slides synthesis aims for (null: one per source slide sent)."""
+    _require_owned(current_user.id, body.node_id)
+    if not neo4j_client.execute_query(SET_SLIDE_TARGET_QUERY, {"id": body.node_id, "target": body.slide_target}):
+        raise HTTPException(status_code=404, detail="Node not found")
+    return {"status": "success", "node_id": body.node_id, "slide_target": body.slide_target}
+
+
+@app.post("/draft/paginate")
+def paginate_plans(body: PaginateBody, current_user: User = Depends(get_current_user)):
+    """The pages the plans given would make: stateless, so the editor can preview unsaved text."""
+    plans = [dict(p) for p in body.plans]
+    if body.default_type is not None and body.default_type not in SLIDE_TYPES:
+        raise HTTPException(status_code=422, detail={"problems": [f"default_type must be one of {', '.join(SLIDE_TYPES)}"]})
+    for p in plans:
+        if body.default_type and "slide_type" not in p:
+            p["slide_type"] = body.default_type
+    problems = validate_plans(plans, None)
+    if problems:
+        raise HTTPException(status_code=422, detail={"problems": problems})
+    mapping = _read_template_mapping()
+    caps = pagination.capacities(mapping)
+    pages = pagination.plan_pages(plans, caps, roles=mapping.roles if mapping else None)
+    return {"pages": [pagination.page_json(p) for p in pages], "capacities": pagination.capacities_json(caps)}
+
+
+@app.get("/draft/pages/{project_id}")
+def get_draft_pages(project_id: str, current_user: User = Depends(get_current_user)):
+    """The pages of every leaf section and of the whole deck, as the export would write them. Writes nothing."""
+    _require_readable(current_user.id, project_id)
+    try:
+        return preview_pages(project_id, neo4j_client=neo4j_client, reader=get_source_reader(),
+                             mapping=_read_template_mapping())
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Project not found")
 
 # --- C. The Synthesis Module ---
 
