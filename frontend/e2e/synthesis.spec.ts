@@ -1,4 +1,6 @@
 import { test, expect, openApp, section, SEC } from './world';
+import type { FakePlan } from './fake-api';
+import { joinedMarkdown } from './fake-api';
 
 const KNEAD = 'Knead until the dough is smooth and springs back.';
 const TRUE_WHEEL = 'Tighten each spoke a quarter turn at a time.';
@@ -44,10 +46,23 @@ test('C3: "Split candidate" is shown on the section the api flags and on no othe
     await expect(page.getByText('Split candidate')).toHaveCount(1);
 });
 
+const keep = (n: number, text: string): FakePlan => ({
+    id: `${SEC.wheels}/${n}`, title: `Kept ${n}`, slide_type: 'documentary', content_markdown: text,
+    source_slide_ids: ['bike_p3', 'bike_p4'], origin: 'synthesized',
+});
+
 test('C4: after a failed synthesis the button can be used again and the page says what failed', async ({ page, fake }) => {
+    // Two stored plans of origin synthesized (so no confirm dialog): a failed run must leave both as they were.
+    const node = fake.node(SEC.wheels);
+    const stored = [keep(1, 'A pump pushes air in.'), keep(2, 'A valve keeps it there.')];
+    node.slide_plans_stored = { rev: 3, plans: stored };
+    node.content_markdown = joinedMarkdown(node.title, stored);
+    node.status = 'complete';
     fake.synthesis[SEC.wheels] = { ends: 'error', polls: 1, reason: 'the model call timed out' };
     await openApp(page);
     const wheels = section(page, SEC.wheels);
+    const cardsOf = wheels.getByTestId('slide-card');
+    await expect(cardsOf).toHaveCount(2);
 
     await wheels.getByRole('button', { name: 'Synthesize Block' }).click();
     await expect(wheels.getByRole('button', { name: 'Synthesizing...' })).toBeDisabled();
@@ -55,6 +70,12 @@ test('C4: after a failed synthesis the button can be used again and the page say
 
     await expect(wheels.getByRole('button', { name: 'Synthesize Block' })).toBeEnabled({ timeout: 9_000 });
     await expect(wheels.getByRole('alert')).toHaveText('Synthesis failed: the model call timed out');
+    // The same two cards, with the same text, and nothing was saved.
+    await expect(cardsOf).toHaveCount(2);
+    await expect(cardsOf.nth(0).getByText('A pump pushes air in.')).toBeVisible();
+    await expect(cardsOf.nth(1).getByText('A valve keeps it there.')).toBeVisible();
+    expect(fake.callsTo('PUT', '/draft/node/slides')).toEqual([]);
+    expect(fake.node(SEC.wheels).slide_plans_stored?.plans).toEqual(stored);
 });
 
 test('C5: synthesizing a section again waits for the new text', async ({ page, fake }) => {
@@ -89,6 +110,32 @@ test('C6: opening a project leaves a table in a section\'s text as a table', asy
     // Give any delayed save time to happen, then look at what is stored.
     await page.waitForTimeout(2_500);
     expect(fake.node(SEC.wheels).content_markdown).toContain('| Spoke key | Tension |');
+});
+
+test('C7: a synthesis that makes three slides shows three cards, in order, and the pages are asked for again', async ({ page, fake }) => {
+    const made = [
+        { title: 'Pump barrel', slide_type: 'documentary', content_markdown: '- The barrel holds the air.', source_slide_ids: ['bike_p3'] },
+        { title: 'Pump valve', slide_type: 'split', content_markdown: '- The valve keeps the air in.', source_slide_ids: ['bike_p4'] },
+        { title: 'Pump hose', slide_type: 'documentary', content_markdown: '- The hose joins the pump to the tyre.', source_slide_ids: ['bike_p3', 'bike_p4'] },
+    ];
+    fake.synthesis[SEC.wheels] = { ends: 'complete', polls: 1, text: 'unused', plans: made };
+    await openApp(page);
+    const wheels = section(page, SEC.wheels);
+    await expect.poll(() => fake.callsTo('GET', '/draft/pages/').length).toBeGreaterThan(0);
+    await page.waitForTimeout(1_000); // the page's own asks at opening are over
+    const before = fake.callsTo('GET', '/draft/pages/').length;
+
+    await wheels.getByRole('button', { name: 'Synthesize Block' }).click();
+    await expect(wheels.getByRole('button', { name: 'Synthesize Block' })).toBeEnabled({ timeout: 9_000 });
+
+    const cardsOf = wheels.getByTestId('slide-card');
+    await expect(cardsOf).toHaveCount(3);
+    const titles = await cardsOf.locator('input[aria-label="Slide title"]').evaluateAll(els => els.map(e => (e as HTMLInputElement).value));
+    expect(titles).toEqual(['Pump barrel', 'Pump valve', 'Pump hose']);
+    await expect(cardsOf.nth(1).getByText('The valve keeps the air in.')).toBeVisible();
+    await expect.poll(() => fake.callsTo('GET', '/draft/pages/').length).toBeGreaterThan(before);
+    expect(fake.node(SEC.wheels).slide_plans_stored?.rev).toBe(1);
+    expect(fake.callsTo('PUT', '/draft/node/slides')).toEqual([]);
 });
 
 // Opening a project is not an edit: whatever the sections hold, nothing is written back.

@@ -86,7 +86,7 @@ export interface Call { method: string; path: string; query: Record<string, stri
 interface Planned { status: number; detail?: string; delayMs?: number }
 
 export type SynthesisPlan =
-    | { ends: 'complete'; polls: number; text: string }
+    | { ends: 'complete'; polls: number; text: string; plans?: Omit<FakePlan, 'id' | 'origin'>[] }
     | { ends: 'error'; polls: number; reason?: string }
     | { ends: 'never' };
 
@@ -384,7 +384,11 @@ export class FakeApi {
             if (plan && n.status === 'drafting' && --this.pollsLeft[n.id] <= 0) {
                 if (plan.ends === 'complete') {
                     const sent = Math.min(n.source_refs.length, this.cap);
-                    n.content_markdown = plan.text;
+                    // Synthesis replaces all the section's plans (rev + 1, origin synthesized); without `plans`, one plan of `text`
+                    const made = plan.plans ?? [{ title: n.title, slide_type: n.target_layout ?? 'documentary', content_markdown: plan.text, source_slide_ids: [...n.source_refs] }];
+                    const plans: FakePlan[] = made.map((p, i) => ({ ...p, id: `${n.id}/${i + 1}`, origin: 'synthesized' }));
+                    n.slide_plans_stored = { rev: (n.slide_plans_stored?.rev ?? 0) + 1, plans };
+                    n.content_markdown = plan.plans ? joinedMarkdown(n.title, plans) : plan.text;
                     n.slides_synthesized = sent;
                     n.slides_left_out = n.source_refs.length - sent;
                     n.status = 'complete';
