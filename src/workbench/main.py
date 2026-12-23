@@ -1069,6 +1069,8 @@ def extraction_review_verdict(body: ExtractionVerdict, current_user: User = Depe
         raise HTTPException(status_code=422, detail=str(e))
     except _er_ledger.LedgerConflict:
         raise HTTPException(status_code=409, detail="Another verdict was recorded meanwhile. Reload it.")
+    except _er_ledger.LedgerFault:
+        raise HTTPException(status_code=500, detail="The review ledger refused this verdict. Nothing was recorded.")
     return _er_ledger.entry_view(entry)
 
 

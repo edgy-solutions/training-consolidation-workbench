@@ -352,6 +352,19 @@ def test_the_real_ledgers_taken_seq_wording_is_a_409_that_names_no_key(client, m
     assert key not in r.text and p["piece_id"] not in r.text and p["doc_id"] not in r.text
 
 
+def test_a_ledger_refusal_the_screen_does_not_know_is_fixed_text_that_names_no_key(client, monkeypatch):
+    """doc-tools reads a stored entry and raises LedgerError(f"{key}: not JSON"); that wording never reaches the reviewer."""
+    p = pid(client, "#purge-term")
+    key = f"{p['doc_id']}/{p['piece_id']}/{p['text_sha256']}/000001.json"
+
+    def broken(**kw):
+        raise ledger_mod.LedgerError(f"{key}: not JSON")
+    monkeypatch.setattr(ledger_mod.ledger(), "record", broken)
+    r = verdict(client, p, "rejected")
+    assert (r.status_code, r.json()["detail"]) == (500, "The review ledger refused this verdict. Nothing was recorded.")
+    assert key not in r.text and p["piece_id"] not in r.text and p["doc_id"] not in r.text and "JSON" not in r.text
+
+
 def _no_schema_and_null_types(entry, chosen=None):
     assert "schema" not in entry
     assert entry["suggested_type"] is None

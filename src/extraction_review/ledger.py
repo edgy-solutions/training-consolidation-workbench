@@ -201,6 +201,10 @@ class LedgerConflict(Exception):
     """The seq was taken meanwhile (409)."""
 
 
+class LedgerFault(Exception):
+    """The ledger refused for a reason the screen does not know (500). Its wording is never shown: it can name a key."""
+
+
 _FRIENDLY = (
     ("status is not", f"status must be one of {', '.join(STATUSES)}"),
     ("reviewer_id", f"a reviewer id is required: one line of at most {MAX_REVIEWER_ID} characters, no padding"),
@@ -213,7 +217,8 @@ _FRIENDLY = (
 )
 
 
-def _rule_message(err: LedgerError, proposed: bool) -> str:
+def _rule_message(err: LedgerError, proposed: bool) -> str | None:
+    """The reviewer's words for a refusal the screen knows; None for any other, whose wording is not shown."""
     why = str(err).removeprefix("new entry: ")
     if why.startswith("already "):
         return why
@@ -225,7 +230,7 @@ def _rule_message(err: LedgerError, proposed: bool) -> str:
     for needle, msg in _FRIENDLY:
         if why.startswith(needle):
             return msg
-    return why
+    return None
 
 
 def record_verdict(ledger: FakeLedger, *, doc_id, piece_id, text_sha256, status, reviewer_id, reviewer_role,
@@ -245,7 +250,10 @@ def record_verdict(ledger: FakeLedger, *, doc_id, piece_id, text_sha256, status,
     except LedgerError as e:
         if "entry already exists" in str(e):
             raise LedgerConflict("that sequence number was taken") from None
-        raise LedgerRuleError(_rule_message(e, proposed)) from None
+        msg = _rule_message(e, proposed)
+        if msg is None:
+            raise LedgerFault() from None
+        raise LedgerRuleError(msg) from None
 
 
 def entry_view(entry: Entry | None) -> dict | None:
