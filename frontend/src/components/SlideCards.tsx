@@ -10,6 +10,7 @@ import {
     setTitle, setType, splitPlan, toggleSource,
 } from '../slidePlans';
 import type { Removed } from '../slidePlans';
+import { stampSection } from '../previewPages';
 import { MarkdownEditor } from './MarkdownEditor';
 import { LayoutProvider } from './LayoutContext';
 
@@ -77,7 +78,10 @@ export const SlideCards: React.FC<Props> = ({ node, sectionSlides, defaultType, 
                 o.busy = false;
             }
             if (o.again) { o.again = false; void ask(); return; } // a newer ask supersedes this answer
-            if (o.alive) setPaged(answer);
+            if (o.alive) {
+                setPaged(answer);
+                if (answer) useAppStore.getState().setLivePages(node.id, stampSection(answer.pages, node.id));
+            }
         };
         const t = setTimeout(() => void ask(), 500);
         return () => clearTimeout(t);

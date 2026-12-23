@@ -5,12 +5,16 @@ import dspy
 from typing import List, Dict, Any
 from src.storage.neo4j import Neo4jClient
 from src.storage.weaviate import WeaviateClient
-from src.dspy_modules.synthesizer import ContentSynthesizer
+from src.dspy_modules.synthesizer import ContentSynthesizer, SynthesisOutputError
 from src.dspy_modules.config import shared_lm as lm
 from src.publishing.concept_terms import concept_terms
 from src.publishing.course import effective_concepts
-from src.publishing.image_ids import qualify, qualify_placeholders
+from src.publishing import deck_template
+from src.publishing.deck_export import load_mapping
+from src.publishing.image_ids import qualify
+from src.publishing.pagination import capacities
 from src.workbench.alignment import Neo4jAlignmentStore
+from src.workbench.slide_plans import joined_markdown, plans_view, stored_json, validate_plans
 
 
 # The most slides one synthesis call is sent, and the most slide text; the rest are left out, weakest
@@ -56,6 +60,54 @@ def capped(slides_content, cap=None, max_chars=SYNTHESIS_CHAR_CAP):
             break
         kept.append(slide)
     return kept, len(slides_content) - len(kept)
+
+
+# An unset target is the section's source-slide count, capped at the synthesis slide cap (ruled 2026-12-19). The
+# editor's Slides stepper shows the same number (SynthBlock.tsx, defaultTarget).
+def default_slide_target(slide_target, source_count, cap) -> int:
+    """The slide target synthesis aims for: the section's own when it is a positive whole number, else its
+    source-slide count, at most `cap`."""
+    ok = isinstance(slide_target, int) and not isinstance(slide_target, bool) and slide_target > 0
+    return slide_target if ok else min(source_count, cap)
+
+
+def _read_template_mapping():
+    """The configured template's mapping, or None when it cannot be read (the defaults then apply)."""
+    try:
+        return load_mapping(deck_template.configured_mapping())
+    except Exception as e:
+        print(f"WARN: synthesis: the configured deck template mapping could not be read: {e}")
+        return None
+
+
+NODE_QUERY = """
+MATCH (t:TargetNode {id: $id})
+OPTIONAL MATCH (t)-[:DERIVED_FROM]->(s:Slide)
+RETURN collect(s.id) as slide_ids,
+       t.source_slide_ids as source_order,
+       t.rationale as rationale,
+       t.title as title,
+       t.target_layout as target_layout,
+       t.key_concepts as key_concepts,
+       t.slide_target as slide_target,
+       t.slide_plans as slide_plans,
+       t.content_markdown as content_markdown
+"""
+
+# Synthesis replaces all of a section's plans. The write holds only if the plans and the content are still the
+# ones read before the model was called (a compare-and-set, as main.SAVE_PLANS_QUERY). If a person saved the
+# section in between, their save stays and synthesis reports the conflict (ruled 2026-12-19): it never retries.
+SAVE_SYNTHESIS_QUERY = """
+MATCH (n:TargetNode {id: $id})
+WHERE (($old IS NULL AND n.slide_plans IS NULL) OR n.slide_plans = $old)
+  AND coalesce(n.content_markdown, '') = $old_content
+SET n.slide_plans = $plans, n.content_markdown = $content, n.status = 'complete', n.synthesis_error = null,
+    n.slides_synthesized = $sent, n.slides_left_out = $left_out
+RETURN n.id AS id
+"""
+
+SAVED_MEANWHILE = ("this section was saved while it was being synthesized. That save was kept; "
+                   "synthesize again to replace it.")
 
 
 def asset_menu(rows) -> Dict[str, List[Dict[str, Any]]]:
@@ -190,27 +242,19 @@ class SynthesisService:
         
         try:
             # 1. Get source refs and section context (rationale, title, layout)
-            query = """
-            MATCH (t:TargetNode {id: $id})
-            OPTIONAL MATCH (t)-[:DERIVED_FROM]->(s:Slide)
-            RETURN collect(s.id) as slide_ids, 
-                   t.source_slide_ids as source_order,
-                   t.rationale as rationale, 
-                   t.title as title,
-                   t.target_layout as target_layout,
-                   t.key_concepts as key_concepts
-            """
-            result = self.neo4j_client.execute_query(query, {"id": target_node_id})
+            result = self.neo4j_client.execute_query(NODE_QUERY, {"id": target_node_id})
             if not result or not result[0]['slide_ids']:
                 print(f"No source slides found for node {target_node_id}")
                 self._update_status(target_node_id, 'error', "No source slides found")
                 return
 
+            row = result[0]
             slide_ids = ordered_sources(result[0]['slide_ids'], result[0].get('source_order'))
             section_rationale = result[0].get('rationale', '')
             section_title = result[0].get('title', '')
             target_layout = result[0].get('target_layout', 'documentary')  # Default to documentary
             key_concepts = result[0].get('key_concepts') or []
+            slide_target = result[0].get('slide_target')
             
             # 2. Get slide content (structured) from Neo4j (previously Weaviate)
             # We now prefer the structured 'elements' from Neo4j over flat text
@@ -245,60 +289,80 @@ class SynthesisService:
 
             # 3. Call Synthesizer with Retry Logic
             print(f"Synthesizing content from {len(slides_content)} slides...")
-            
+
+            target = default_slide_target(slide_target, len(slide_ids), synthesis_slide_cap())
+            caps = capacities(_read_template_mapping())
             max_retries = 3
             result = None
             last_error = None
-            
+
             for attempt in range(max_retries):
                 try:
                     print(f"DEBUG: Synthesis attempt {attempt + 1}/{max_retries}")
                     # Pass section context (rationale, title, layout) along with slides and instruction
                     result = self.synthesizer(
-                        slides_content, 
+                        slides_content,
                         instruction,
                         section_title=section_title,
                         section_rationale=section_rationale,
                         target_layout=target_layout,
                         section_notes=notes,
-                        section_concepts=focus
+                        section_concepts=focus,
+                        target_slides=target,
+                        caps=caps,
                     )
                     if result:
                         break
+                except SynthesisOutputError as e:
+                    # One unusable answer is one model call, not three
+                    print(f"Synthesis answer unusable: {e}")
+                    self._update_status(target_node_id, 'error', str(e))
+                    return
                 except Exception as e:
                     print(f"DEBUG: Attempt {attempt + 1} failed: {e}")
                     last_error = e
                     import time
                     time.sleep(1) # Brief pause before retry
-            
+
             if not result:
                 raise last_error or Exception("Failed to synthesize content after retries")
-            
+
             # Inspect DSPy history to see prompt and response in console
             try:
                 lm.inspect_history(n=1)
             except Exception as e:
                 print(f"Could not inspect DSPy history: {e}")
 
-            # Extract markdown from structured output
-            # The synthesizer now returns a dict with 'markdown', 'assets', 'callouts'
-            if isinstance(result, dict):
-                markdown = result.get('markdown', '')
-                assets = result.get('assets', [])
-                callouts = result.get('callouts', [])
-                print(f"DEBUG: Synthesizer returned {len(assets)} assets and {len(callouts)} callouts")
-            else:
-                # Fallback for old string return (shouldn't happen anymore)
-                markdown = str(result)
-                assets = []
-                callouts = []
-            
-            # a bare {{x}} becomes the deck-prefixed id it stands for; the export refuses what stays bare
-            offered = [a["asset_id"] for s in slides_content for a in s["assets"]]
-            markdown = qualify_placeholders(markdown, offered)
+            print(f"Synthesis dropped: {result.get('dropped')}")
+            slides = result.get('slides') or []
+            if not slides:
+                self._update_status(target_node_id, 'error', "The model returned no usable slides.")
+                return
 
-            # 4. Update Neo4j
-            self._update_result(target_node_id, markdown, len(slides_content), left_out)
+            plans = [{"id": f"{target_node_id}/{i}", "title": sl.get("title") or "",
+                      "slide_type": sl.get("slide_type"), "content_markdown": sl.get("content_markdown") or "",
+                      "source_slide_ids": list(sl.get("source_slide_ids") or []), "origin": "synthesized"}
+                     for i, sl in enumerate(slides, start=1)]
+            problems = validate_plans(plans, slide_ids)
+            if problems:
+                print(f"Synthesis plans invalid: {problems}")
+                self._update_status(target_node_id, 'error', problems[0])
+                return
+
+            # 4. Update Neo4j: replace all the section's plans, if they are still the ones read
+            joined = joined_markdown(section_title, plans)
+            node = {"id": target_node_id, "title": section_title, "content_markdown": row.get("content_markdown"),
+                    "target_layout": target_layout, "slide_plans": row.get("slide_plans"), "source_refs": slide_ids}
+            rev = plans_view(node)["rev"]
+            saved = self.neo4j_client.execute_query(SAVE_SYNTHESIS_QUERY, {
+                "id": target_node_id, "old": row.get("slide_plans") or None,
+                "old_content": row.get("content_markdown") or "",
+                "plans": stored_json(rev + 1, joined, plans), "content": joined,
+                "sent": len(slides_content), "left_out": left_out})
+            if not saved:
+                print(f"Synthesis for node {target_node_id} not applied: the section was saved meanwhile")
+                self._update_status(target_node_id, 'error', SAVED_MEANWHILE)
+                return
             print(f"Synthesis complete for node {target_node_id}")
 
         except Exception as e:
