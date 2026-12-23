@@ -108,6 +108,7 @@ test('N1: opening a project writes nothing', async ({ page, fake }) => {
     await page.waitForTimeout(2_500);
 
     expect(fake.callsTo('PUT', '/draft/node/content')).toEqual([]);
+    expect(fake.callsTo('PUT', '/draft/node/slides')).toEqual([]);
     for (const [id, text] of Object.entries(texts)) expect(fake.node(id).content_markdown).toBe(text);
 });
 
@@ -122,7 +123,7 @@ test('N2: typing in a section that holds a table saves the table unchanged', asy
     await wheels.getByText('Tools for the job.').click();
     await page.keyboard.press('End');
     await page.keyboard.type(' Keep them clean.');
-    await expect.poll(() => fake.callsTo('PUT', '/draft/node/content').length, { timeout: 5_000 }).toBeGreaterThan(0);
+    await expect.poll(() => fake.callsTo('PUT', '/draft/node/slides').length, { timeout: 5_000 }).toBeGreaterThan(0);
 
     const saved = fake.node(SEC.wheels).content_markdown ?? '';
     expect(saved).toContain('Tools for the job. Keep them clean.');

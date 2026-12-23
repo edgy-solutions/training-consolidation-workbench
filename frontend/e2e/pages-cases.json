@@ -1,0 +1,14 @@
+{
+  "long-wheel": {
+    "plans": [
+      {
+        "id": "sec-wheels/1",
+        "title": "Truing a Wheel",
+        "slide_type": "documentary",
+        "content_markdown": "- Check the rim for wobble\n- Clamp the wheel in the truing stand\n- Find the spoke nearest the wobble\n- Tighten it a quarter turn\n- Spin and check again\n- Repeat for the next spoke\n- Release the stand and test ride",
+        "source_slide_ids": ["bike_p3", "bike_p4"],
+        "origin": "synthesized"
+      }
+    ]
+  }
+}

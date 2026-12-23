@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useEditor, EditorContent, ReactNodeViewRenderer, NodeViewWrapper } from '@tiptap/react';
+import { useEditor, EditorContent, ReactNodeViewRenderer, NodeViewWrapper, getHTMLFromFragment } from '@tiptap/react';
+import type { Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import Link from '@tiptap/extension-link';
@@ -15,10 +16,16 @@ import { MarkdownTable, tableBlockHtml, tableMarkdownOf } from '../markdownTable
 
 // ... (other code)
 
+type EditorState = Editor['state'];
+
 interface MarkdownEditorProps {
     content: string;
     onSave: (markdown: string) => void;
     onJsonChange?: (json: any) => void; // Optional: export Tiptap JSON for spatial preview
+    // When set, Ctrl+Shift+Enter splits the text at the cursor into two markdown halves (never an empty one).
+    onSplit?: (before: string, after: string) => void;
+    // Filled with a function that does the same split, for a button outside the editor.
+    splitRef?: React.MutableRefObject<(() => void) | null>;
 }
 
 function renderImage({ href, title, text }: { href: string; title: string | null; text: string }) {
@@ -121,6 +128,33 @@ turndownService.addRule('images', {
         return `![${alt}](${src}${title ? ` "${title}"` : ''})`;
     }
 });
+
+/**
+ * The two halves of the document split at the cursor, as the markdown the editor would save for each; null when
+ * either half would be empty. In a paragraph or heading the block itself is cut at the cursor. Anywhere else (a list,
+ * a table, a quote, a code block, an image) the cut is at the edge of the top-level block holding the cursor: before
+ * it, or after it when the cursor is at its very end.
+ */
+export function splitAtCursor(state: EditorState): [string, string] | null {
+    const { doc, selection } = state;
+    const $from = selection.$from;
+    let pos: number;
+    if ($from.depth === 0) {
+        pos = selection.from; // a block selected whole: the cut is before it
+    } else {
+        const top = $from.node(1);
+        const atEnd = $from.parentOffset === $from.parent.content.size && $from.after(1) - $from.pos === $from.depth;
+        const atStart = $from.depth === 1 && $from.parentOffset === 0;
+        const plain = $from.depth === 1 && (top.type.name === 'paragraph' || top.type.name === 'heading');
+        if (plain && !atEnd && !atStart) pos = $from.pos;
+        else pos = atEnd ? $from.after(1) : $from.before(1);
+    }
+    const md = (from: number, to: number) =>
+        turndownService.turndown(getHTMLFromFragment(doc.cut(from, to).content, state.schema));
+    const before = md(0, pos);
+    const after = md(pos, doc.content.size);
+    return before.trim() && after.trim() ? [before, after] : null;
+}
 
 // Custom Resizable Image Node View with Layout Role Selector
 const ImageNodeView = (props: any) => {
@@ -254,7 +288,14 @@ const ImageNodeView = (props: any) => {
 
 // ... inside MarkdownEditor component ...
 
-export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave, onJsonChange }) => {
+export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave, onJsonChange, onSplit, splitRef }) => {
+    // The editor is made once; the handlers it calls are looked up at the time of the key press.
+    const onSplitRef = useRef(onSplit);
+    onSplitRef.current = onSplit;
+    const splitNow = (state: EditorState) => {
+        const halves = splitAtCursor(state);
+        if (halves) onSplitRef.current?.(halves[0], halves[1]);
+    };
     // Initialize to empty - so first content load won't be skipped
     // After loading, this will be set to content value
     const lastSavedContent = useRef<string>('');
@@ -380,6 +421,14 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
                 class: 'prose prose-sm max-w-none focus:outline-none min-h-[200px] p-3 overflow-x-hidden break-words',
                 style: 'word-break: break-word; overflow-wrap: anywhere;',
             },
+            handleKeyDown: (view, event) => {
+                if (event.key === 'Enter' && event.ctrlKey && event.shiftKey && onSplitRef.current) {
+                    event.preventDefault();
+                    splitNow(view.state);
+                    return true;
+                }
+                return false;
+            },
             handleDrop: (view, event, _slice, moved) => {
                 // Let TipTap handle internal moves (including image repositioning)
                 if (moved) return false;
@@ -500,6 +549,13 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({ content, onSave,
         onJsonChange?.(editor.getJSON());
         console.log('[MarkdownEditor] Content updated from props successfully');
     }, [resolvedContent, resolvedFor, editor, content]);
+
+    useEffect(() => {
+        if (!splitRef) return;
+        splitRef.current = editor ? () => splitNow(editor.state) : null;
+        return () => { splitRef.current = null; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [editor, splitRef]);
 
     const insertFormula = async () => {
         const tex = formulaTex.trim();
