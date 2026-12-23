@@ -958,7 +958,7 @@ def review_alignment_proposal(review: ProposalReview, current_user: User = Depen
 
 
 # --- Extraction review: model-found pieces of playbooks and the verdicts on them. Reads only fixtures and a fake
-# ledger; no route here touches the graph, the vector store or a model. Every reviewer rule lives in ledger.record().
+# ledger; no route here touches the graph, the vector store or a model. Every reviewer rule lives in ledger.record_verdict().
 from dataclasses import asdict as _asdict
 from src.extraction_review import pieces as _er_pieces, ledger as _er_ledger
 
@@ -989,7 +989,7 @@ def _er_piece_dict(piece, led) -> dict:
     d = _asdict(piece)
     d["lines"] = list(piece.lines)
     latest = led.latest(piece.doc_id, piece.piece_id, piece.text_sha256) if led else None
-    d["latest"] = _asdict(latest) if latest else None
+    d["latest"] = _er_ledger.entry_view(latest)
     return d
 
 
@@ -1037,7 +1037,7 @@ def extraction_review_piece(doc_id: str, piece_id: str, current_user: User = Dep
     piece = _er_find(source, scopes, doc_id, piece_id)
     history = led.history(piece.doc_id, piece.piece_id, piece.text_sha256) if led else []
     return {"piece": _er_piece_dict(piece, led), "source_lines": source.source_lines(piece),
-            "history": [_asdict(e) for e in history]}
+            "history": [_er_ledger.entry_view(e) for e in history]}
 
 
 class ExtractionVerdict(BaseModel):
@@ -1059,8 +1059,8 @@ def extraction_review_verdict(body: ExtractionVerdict, current_user: User = Depe
     if body.text_sha256 != piece.text_sha256:
         raise HTTPException(status_code=409, detail="This piece changed since you opened it. Reload it.")
     try:
-        entry = led.record(
-            doc_id=piece.doc_id, piece_id=piece.piece_id, text_sha256=piece.text_sha256, status=body.status,
+        entry = _er_ledger.record_verdict(
+            led, doc_id=piece.doc_id, piece_id=piece.piece_id, text_sha256=piece.text_sha256, status=body.status,
             reviewer_id=current_user.id, reviewer_role=scopes[piece.scope],
             facts=_er_ledger.PieceFacts(kind=piece.kind, type=piece.type, suggested_type=piece.suggested_type,
                                         source_changed=piece.source_changed),
@@ -1069,7 +1069,7 @@ def extraction_review_verdict(body: ExtractionVerdict, current_user: User = Depe
         raise HTTPException(status_code=422, detail=str(e))
     except _er_ledger.LedgerConflict:
         raise HTTPException(status_code=409, detail="Another verdict was recorded meanwhile. Reload it.")
-    return _asdict(entry)
+    return _er_ledger.entry_view(entry)
 
 
 def _require_owned(user_id, node_id):
