@@ -1786,6 +1786,7 @@ def get_draft_structure(project_id: str, current_user: User = Depends(get_curren
             slides_synthesized=row.get("slides_synthesized"),
             slides_left_out=row.get("slides_left_out") or 0,
             split_candidate=split_candidate(row),
+            synthesis_slide_cap=synthesis_slide_cap(),
             rationale=row["rationale"],
             order=row.get("order", 0),
             is_unassigned=row.get("is_unassigned") or False,

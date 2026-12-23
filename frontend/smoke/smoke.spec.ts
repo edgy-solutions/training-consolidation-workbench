@@ -27,10 +27,11 @@ const READS: RegExp[] = [
 ];
 
 // POST routes the api itself lists as read-only (READ_ONLY_POSTS in src/workbench/main.py): they
-// look up and presign source images and store nothing. The page sends them when a project opens.
+// look up and presign source images, or work out pages from the plans in the request, and store nothing. The page sends them when a project opens.
 // Not here, on purpose: /source/search, the other read-only POST, is a vector search.
 const READ_POSTS: RegExp[] = [
     /^\/source\/(embedded-images-for-slides|resolve-image-urls)$/,
+    /^\/draft\/paginate$/, // the pages some plans would make (in READ_ONLY_POSTS); the cards ask it for their capacity line
 ];
 
 // A markdown table: a row of cells, then a delimiter row.
@@ -105,7 +106,7 @@ test('B: opening a project writes nothing and shows what 0.1.15 to 0.1.17 fixed 
         localStorage.setItem('workbench-storage', JSON.stringify({ state: { discipline: '', projectId: id }, version: 1 }));
     }, [PROJECT_ID!, origin] as const);
 
-    let nodes: Array<FakeNode & { content_markdown?: string | null }> = [];
+    let nodes: Array<FakeNode & { content_markdown?: string | null; slide_plans?: { stored: boolean } | null }> = [];
     await test.step('the project opens', async () => {
         const opened = page.waitForResponse(
             r => r.request().method() === 'GET' && r.url().endsWith(`/draft/structure/${PROJECT_ID}`),
@@ -122,6 +123,19 @@ test('B: opening a project writes nothing and shows what 0.1.15 to 0.1.17 fixed 
     await test.step('opening the project writes nothing (fixed in 0.1.17)', async () => {
         await page.waitForTimeout(4_000); // the editor saved about a second after loading; give it time
         expect.soft(writes, 'writes the page tried while only opening the project').toEqual([]);
+    });
+
+    await test.step('a section saved before slide plans opens as one card, and nothing is written (0.1.18)', async () => {
+        const old = nodes.filter(n => n.content_markdown && n.slide_plans && !n.slide_plans.stored);
+        if (!old.length) {
+            test.info().annotations.push({ type: 'not checked', description: 'no section without stored slide plans holds text (or the api is older than 0.1.18)' });
+            return;
+        }
+        for (const n of old) {
+            await expect.soft(page.locator(`#section-${n.id}`).getByTestId('slide-card'), `section "${n.title}" opens as one card`).toHaveCount(1);
+        }
+        await page.waitForTimeout(2_000); // a save would come about a second after loading
+        expect.soft(writes.filter(w => /\/draft\/node\/(content|slides)$/.test(w)), 'writes of section text while opening').toEqual([]);
     });
 
     await test.step('each section whose text holds a table shows a table (fixed in 0.1.17)', async () => {

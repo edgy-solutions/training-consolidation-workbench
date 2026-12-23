@@ -33,6 +33,33 @@ export interface FakeNode {
     suggested_source_ids?: string[]; // SUGGESTED_SOURCE links; a suggestion's slides are drawn from these
     unplaced?: Unplaced[];
     dismissed?: Dismissed[];
+    slide_plans_stored?: { rev: number; plans: FakePlan[] }; // the plans the api holds for the section; none: it opens as one
+    slide_target?: number | null;
+}
+
+export interface FakePlan {
+    id: string; title: string; slide_type: string; content_markdown: string; source_slide_ids: string[]; origin: string;
+}
+
+// What the api's real pagination answered for the plan lists the tests send (scripts/e2e_pages_golden.py writes it).
+interface Golden { capacities: Record<string, unknown>; cases: Record<string, { pages: unknown[] }> }
+const GOLDEN: Golden = JSON.parse(readFileSync(new URL('./pages-golden.json', import.meta.url), 'utf8'));
+
+/** The key of a plan list in the golden file: JSON with the keys sorted, no spaces. */
+export function canonicalJson(v: unknown): string {
+    const sort = (x: unknown): unknown => Array.isArray(x) ? x.map(sort)
+        : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map(k => [k, sort((x as Record<string, unknown>)[k])]))
+        : x;
+    return JSON.stringify(sort(v));
+}
+
+/** The section's content_markdown for these plans, as joined_markdown in src/workbench/slide_plans.py writes it. */
+export function joinedMarkdown(sectionTitle: string, plans: FakePlan[]): string {
+    if (plans.length === 1 && (plans[0].title || '') === (sectionTitle || '')) return plans[0].content_markdown || '';
+    return plans.map(p => {
+        const content = (p.content_markdown || '').trimEnd();
+        return p.title ? `## ${p.title}\n\n${content}` : content;
+    }).join('\n\n');
 }
 
 export interface FakeCourse { id: string; name: string; unit: string; slideCount: number; concept: string }
@@ -109,6 +136,23 @@ export class FakeApi {
         return !!course && Number(m![2]) >= 1 && Number(m![2]) <= course.slideCount;
     }
 
+    /** The node as the api lists it: with its slide plans (the one-plan view when none is stored) and slide target. */
+    private withPlans(n: FakeNode) {
+        const { slide_plans_stored: stored, ...rest } = n;
+        const out: Record<string, unknown> = { ...rest, slide_target: n.slide_target ?? null, synthesis_slide_cap: this.cap };
+        if (n.parent_id === null) return { ...out, slide_plans: null };
+        if (stored) {
+            const current = new Set(n.source_refs);
+            const plans = stored.plans.map(p => ({ ...p, source_slide_ids: p.source_slide_ids.filter(id => current.has(id)) }));
+            return { ...out, slide_plans: { rev: stored.rev, plans, notice: null, stored: true } };
+        }
+        const layout = ['documentary', 'split', 'grid', 'hero', 'content_caption', 'table', 'blank'].includes(n.target_layout ?? '')
+            ? n.target_layout : 'documentary';
+        const plans = [{ id: `${n.id}/1`, title: n.title || '', slide_type: layout, content_markdown: n.content_markdown || '',
+            source_slide_ids: [...n.source_refs], origin: 'synthesized' }];
+        return { ...out, slide_plans: { rev: 0, plans, notice: null, stored: false } };
+    }
+
     private projectOf(rootId: string) {
         const ids = new Set([rootId]);
         for (let grew = true; grew;) {
@@ -154,7 +198,7 @@ export class FakeApi {
             }
             return json(result);
         } catch (e) {
-            if (e instanceof Refusal) return json({ detail: e.message }, e.status);
+            if (e instanceof Refusal) return json({ detail: e.detail }, e.status);
             throw e;
         }
     }
@@ -217,7 +261,7 @@ export class FakeApi {
         }
         if ((m = path.match(/^\/draft\/structure\/(.+)$/)) && method === 'GET') {
             if (!this.nodes.some(n => n.id === m![1])) throw new Refusal(404, 'no such project');
-            return clone(this.projectOf(m[1]));
+            return clone(this.projectOf(m[1])).map(n => this.withPlans(n));
         }
         if (path.match(/^\/draft\/concepts\/.+$/) && method === 'GET') return { sections: {} };
 
@@ -240,6 +284,29 @@ export class FakeApi {
             // The editor saves what the person types, about a second after they stop.
             this.node(query.node_id).content_markdown = body.content_markdown;
             return { status: 'success' };
+        }
+        if (key === 'PUT /draft/node/slides') {
+            const n = this.node(body.node_id);
+            const rev = n.slide_plans_stored?.rev ?? 0;
+            if (body.rev !== rev) throw new Refusal(409, 'stale', { reason: 'stale', rev });
+            const plans = (body.plans as FakePlan[]).map(p => ({ ...p, origin: p.origin ?? 'edited' }));
+            n.slide_plans_stored = { rev: rev + 1, plans };
+            n.content_markdown = joinedMarkdown(n.title, plans);
+            return { status: 'success', node_id: n.id, rev: rev + 1, content_markdown: n.content_markdown };
+        }
+        if (key === 'PUT /draft/node/slide-target') {
+            this.node(body.node_id).slide_target = body.slide_target;
+            return { status: 'success', node_id: body.node_id, slide_target: body.slide_target };
+        }
+        if (key === 'POST /draft/paginate') {
+            const plans = body.plans as FakePlan[];
+            const hit = GOLDEN.cases[canonicalJson(plans)];
+            // Test scaffolding only: a plan list the golden file does not hold is one page per plan.
+            const pages = hit ? hit.pages : plans.map(p => ({
+                page_id: `${p.id}:1`, role: 'concept', title: p.title, body: p.content_markdown, slide_type: p.slide_type,
+                plan_id: p.id, section_id: null, figure: null, sources: p.source_slide_ids, notes: '', continued: false,
+            }));
+            return { pages, capacities: GOLDEN.capacities };
         }
         if (key === 'POST /draft/unplaced/resolve') return this.resolve(body);
         if (key === 'POST /draft/unplaced/suggest') {
@@ -353,9 +420,11 @@ export class FakeApi {
 
 export class Refusal extends Error {
     status: number;
-    constructor(status: number, message: string) {
+    detail: unknown;
+    constructor(status: number, message: string, detail?: unknown) {
         super(message);
         this.status = status;
+        this.detail = detail ?? message;
     }
 }
 
