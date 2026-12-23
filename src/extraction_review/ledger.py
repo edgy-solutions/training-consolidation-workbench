@@ -219,7 +219,7 @@ _FRIENDLY = (
 
 def _rule_message(err: LedgerError, proposed: bool) -> str | None:
     """The reviewer's words for a refusal the screen knows; None for any other, whose wording is not shown."""
-    why = str(err).removeprefix("new entry: ")
+    why = str(err).removeprefix("new entry: ").removeprefix("field ")
     if why.startswith("already "):
         return why
     if why.startswith("chosen_type given with a status"):

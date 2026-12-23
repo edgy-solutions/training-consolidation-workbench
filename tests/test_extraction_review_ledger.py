@@ -3,7 +3,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from src.extraction_review.ledger import FakeLedger, LedgerConflict, LedgerRuleError, PieceFacts, ledger, record_verdict
+from src.extraction_review.ledger import (FakeLedger, LedgerConflict, LedgerError, LedgerFault, LedgerRuleError, PieceFacts,
+                                          ledger, record_verdict)
 
 H = "a" * 64
 DOC = "repo/doc.md"
@@ -17,6 +18,17 @@ def rec(led, status="approved", facts=PROPOSED, **kw):
                 facts=facts, chosen_type="note" if facts is PROPOSED and status == "approved" else None)
     args.update(kw)
     return record_verdict(led, **args)
+
+
+def test_a_refusal_the_screen_does_not_know_is_a_fault_not_a_rule(monkeypatch):
+    """Only the refusals a reviewer can cause are 422s; anything else (here the ledger's own seq) is a LedgerFault."""
+    led = FakeLedger()
+
+    def broken(**kw):
+        raise LedgerError("new entry: seq is not an integer of 1 or more")
+    monkeypatch.setattr(led, "record", broken)
+    with pytest.raises(LedgerFault):
+        rec(led)
 
 
 @pytest.mark.parametrize("kw", [
