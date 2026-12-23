@@ -6,8 +6,16 @@ A formula is stored in the section's markdown as an ordinary image whose link ca
 
 The api renders that link on request (for the editor and the previews) and the deck export renders it the
 same way, so no image is stored anywhere. mathtext is a parser, not a TeX engine: no files, no shell, no
-network. It covers fractions, roots, Greek letters, sub- and superscripts, accents and most symbols, but
-not environments (aligned, matrix) or \\text; those raise FormulaError with the parser's message.
+network. It covers fractions, roots, Greek letters, sub- and superscripts, accents, \\text and most symbols.
+
+A few LaTeX spellings mathtext lacks are rewritten to ones it draws, at draw time only (the stored link is
+never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\stackrel{a}{b} -> \\overset{a}{b};
+\\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
+\\tag{n} -> a trailing \\quad(n). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
+l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
+
+Still refused, with the parser's message: environments (aligned, cases, matrix...), \\\\, \\boxed,
+\\underbrace/\\overbrace, \\SI and \\ce.
 """
 import io
 import re
@@ -56,9 +64,72 @@ def _message(e: Exception) -> str:
     last = re.sub(r"\s*\(at char \d+\), \(line:\d+, col:(\d+)\)", r" (at character \1)", last)
     last = re.sub(r"^\w*(Exception|Error): ", "", last)
     hint = ""
-    if "\\begin" in last or "\\boxed" in last or "\\tfrac" in last:
-        hint = " The formula renderer has no environments (aligned, matrix), \\boxed or \\tfrac."
+    if "\\begin" in last or "\\boxed" in last:
+        hint = " The formula renderer has no environments (aligned, matrix) or \\boxed."
     return f"Can't draw this formula: {last}.{hint}"
+
+
+_WORD = re.compile(r"\\([A-Za-z]+)(?![A-Za-z])")
+_RENAME = {"le": "leq", "ge": "geq", "tfrac": "frac", "bm": "boldsymbol"}
+_DROP = {"displaystyle", "textstyle", "nonumber"} | {
+    f"{b}{s}" for b in ("big", "Big", "bigg", "Bigg") for s in ("", "l", "r")}
+
+
+def _group(s: str, i: int):
+    """(content, index after the closing brace) of the {...} starting at s[i] (spaces skipped); None if absent or unbalanced."""
+    while i < len(s) and s[i] == " ":
+        i += 1
+    if i >= len(s) or s[i] != "{":
+        return None
+    depth = 0
+    for j in range(i, len(s)):
+        if s[j] == "{":
+            depth += 1
+        elif s[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return s[i + 1:j], j + 1
+    return None
+
+
+def _rewrite(tex: str) -> str:
+    """Rewrite the simple LaTeX spellings mathtext lacks into ones it draws; anything unclear is left for mathtext to report."""
+    out, tags, pos = [], [], 0
+    while True:
+        m = _WORD.search(tex, pos)
+        if not m:
+            out.append(tex[pos:])
+            break
+        out.append(tex[pos:m.start()])
+        word, end = m.group(1), m.end()
+        first = _group(tex, end)
+        second = _group(tex, first[1]) if first else None
+        pos = end
+        if word in _RENAME:
+            out.append("\\" + _RENAME[word])
+        elif word in _DROP:
+            pass
+        elif word in ("label", "color") and first:
+            pos = first[1]
+        elif word == "tag" and first:
+            tags.append(first[0])
+            pos = first[1]
+        elif word == "textcolor" and second:
+            out.append(_rewrite(second[0]))
+            pos = second[1]
+        elif word == "stackrel" and second:
+            out.append("\\overset{%s}{%s}" % (_rewrite(first[0]), _rewrite(second[0])))
+            pos = second[1]
+        elif word in ("xrightarrow", "xleftarrow") and first:
+            arrow = "rightarrow" if word == "xrightarrow" else "leftarrow"
+            out.append("\\overset{%s}{\\%s}" % (_rewrite(first[0]), arrow))
+            pos = first[1]
+        else:
+            out.append(m.group(0))
+    result = "".join(out)
+    if tags:
+        result = f"{result.rstrip()} \\quad({tags[-1]})"
+    return result
 
 
 @lru_cache(maxsize=256)
@@ -75,7 +146,7 @@ def render_formula(tex: str) -> bytes:
     """PNG bytes (transparent background, dark text) for one LaTeX expression; FormulaError when it can't."""
     tex = _clean(tex)
     try:
-        return _render(tex)
+        return _render(_rewrite(tex))
     except FormulaError:
         raise
     except Exception as e:  # mathtext raises ValueError/ParseFatalException with a parser message
