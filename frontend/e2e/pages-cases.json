@@ -6,8 +6,161 @@
         "title": "Truing a Wheel",
         "slide_type": "documentary",
         "content_markdown": "- Check the rim for wobble\n- Clamp the wheel in the truing stand\n- Find the spoke nearest the wobble\n- Tighten it a quarter turn\n- Spin and check again\n- Repeat for the next spoke\n- Release the stand and test ride",
-        "source_slide_ids": ["bike_p3", "bike_p4"],
+        "source_slide_ids": [
+          "bike_p3",
+          "bike_p4"
+        ],
         "origin": "synthesized"
+      }
+    ]
+  },
+  "seven-types": {
+    "plans": [
+      {
+        "id": "t-documentary",
+        "title": "A documentary slide",
+        "slide_type": "documentary",
+        "content_markdown": "- Keep tools clean\n- Oil the chain",
+        "source_slide_ids": [],
+        "origin": "edited"
+      },
+      {
+        "id": "t-split",
+        "title": "A split slide",
+        "slide_type": "split",
+        "content_markdown": "- Text on the left",
+        "source_slide_ids": [],
+        "origin": "edited"
+      },
+      {
+        "id": "t-grid",
+        "title": "A grid slide",
+        "slide_type": "grid",
+        "content_markdown": "- A grid caption",
+        "source_slide_ids": [],
+        "origin": "edited"
+      },
+      {
+        "id": "t-hero",
+        "title": "A hero slide",
+        "slide_type": "hero",
+        "content_markdown": "Ride safely",
+        "source_slide_ids": [],
+        "origin": "edited"
+      },
+      {
+        "id": "t-content_caption",
+        "title": "A content_caption slide",
+        "slide_type": "content_caption",
+        "content_markdown": "A caption for the figure",
+        "source_slide_ids": [],
+        "origin": "edited"
+      },
+      {
+        "id": "t-table",
+        "title": "A table slide",
+        "slide_type": "table",
+        "content_markdown": "| Tool | Use |\n| --- | --- |\n| Spoke key | Tension |",
+        "source_slide_ids": [],
+        "origin": "edited"
+      },
+      {
+        "id": "t-blank",
+        "title": "A blank slide",
+        "slide_type": "blank",
+        "content_markdown": "Plain words only",
+        "source_slide_ids": [],
+        "origin": "edited"
+      }
+    ]
+  },
+  "seven-types-figures": {
+    "plans": [
+      {
+        "id": "t-documentary",
+        "title": "A documentary slide",
+        "slide_type": "documentary",
+        "content_markdown": "- Keep tools clean\n- Oil the chain\n\n{{24ea01202009--figure-1.png}}",
+        "source_slide_ids": [],
+        "origin": "edited"
+      },
+      {
+        "id": "t-split",
+        "title": "A split slide",
+        "slide_type": "split",
+        "content_markdown": "- Text on the left\n\n{{24ea01202009--figure-1.png}}",
+        "source_slide_ids": [],
+        "origin": "edited"
+      },
+      {
+        "id": "t-grid",
+        "title": "A grid slide",
+        "slide_type": "grid",
+        "content_markdown": "- A grid caption\n\n{{24ea01202009--figure-1.png}}",
+        "source_slide_ids": [],
+        "origin": "edited"
+      },
+      {
+        "id": "t-hero",
+        "title": "A hero slide",
+        "slide_type": "hero",
+        "content_markdown": "Ride safely\n\n{{24ea01202009--figure-1.png}}",
+        "source_slide_ids": [],
+        "origin": "edited"
+      },
+      {
+        "id": "t-content_caption",
+        "title": "A content_caption slide",
+        "slide_type": "content_caption",
+        "content_markdown": "A caption for the figure\n\n{{24ea01202009--figure-1.png}}",
+        "source_slide_ids": [],
+        "origin": "edited"
+      },
+      {
+        "id": "t-table",
+        "title": "A table slide",
+        "slide_type": "table",
+        "content_markdown": "| Tool | Use |\n| --- | --- |\n| Spoke key | Tension |\n\n{{24ea01202009--figure-1.png}}",
+        "source_slide_ids": [],
+        "origin": "edited"
+      },
+      {
+        "id": "t-blank",
+        "title": "A blank slide",
+        "slide_type": "blank",
+        "content_markdown": "Plain words only\n\n{{24ea01202009--figure-1.png}}",
+        "source_slide_ids": [],
+        "origin": "edited"
+      }
+    ]
+  },
+  "wheel-five": {
+    "plans": [
+      {
+        "id": "sec-wheels/1",
+        "title": "Truing a Wheel",
+        "slide_type": "documentary",
+        "content_markdown": "- Check the rim for wobble\n- Clamp the wheel in the truing stand\n- Find the spoke nearest the wobble\n- Tighten it a quarter turn\n- Spin and check again",
+        "source_slide_ids": [
+          "bike_p3",
+          "bike_p4"
+        ],
+        "origin": "synthesized"
+      }
+    ]
+  },
+  "wheel-six": {
+    "plans": [
+      {
+        "id": "sec-wheels/1",
+        "title": "Truing a Wheel",
+        "slide_type": "documentary",
+        "content_markdown": "*   Check the rim for wobble\n    \n*   Clamp the wheel in the truing stand\n    \n*   Find the spoke nearest the wobble\n    \n*   Tighten it a quarter turn\n    \n*   Spin and check again\n    \n*   Repeat for the next spoke",
+        "source_slide_ids": [
+          "bike_p3",
+          "bike_p4"
+        ],
+        "origin": "edited"
       }
     ]
   }

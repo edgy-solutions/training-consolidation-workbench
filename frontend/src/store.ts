@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { api, httpError } from './api';
-import type { TargetDraftNode, SectionConcepts, SlidePlan } from './api';
+import type { Page, PagesView, TargetDraftNode, SectionConcepts, SlidePlan } from './api';
+import { stampSection } from './previewPages';
 import { AUTH_DISABLED } from './auth/config';
 
 // 'empty': no project could be loaded and auth is off, so show an empty outline.
@@ -16,7 +17,10 @@ interface AppState {
     activeNodeId: string | null; // The node currently being edited/viewed in Right Pane
     activeSlideId: string | null; // The source slide currently being inspected
     newlyAddedNodeId: string | null; // Track the most recently added node for auto-focus
-    nodeContentJson: Record<string, any>; // Tiptap JSON per node for spatial preview
+    nodeContentJson: Record<string, any>; // Tiptap JSON per node; the inspector no longer reads it
+    pages: PagesView | null; // GET /draft/pages: what the preview draws; null until the first answer
+    livePages: Record<string, Page[]>; // by section id: the pages of its unsaved plans (only while a save is pending or out)
+    setLivePages: (nodeId: string, pages: Page[]) => void;
 
     // Actions
     setDiscipline: (d: string) => void;
@@ -67,6 +71,8 @@ export const useAppStore = create<AppState>()(
             activeSlideId: null,
             newlyAddedNodeId: null,
             nodeContentJson: {},
+            pages: null,
+            livePages: {},
             planMessages: {},
 
             // Heatmap State
@@ -78,7 +84,7 @@ export const useAppStore = create<AppState>()(
             stagingMode: false,
             outlineNotice: null,
 
-            setDiscipline: (d) => set({ discipline: d, projectId: null, structure: [], sectionConcepts: {}, projectStatus: 'loading' }),
+            setDiscipline: (d) => set({ discipline: d, projectId: null, structure: [], sectionConcepts: {}, pages: null, livePages: {}, projectStatus: 'loading' }),
             setProjectId: (id) => set({ projectId: id }),
             setActiveNodeId: (id) => set({ activeNodeId: id }),
             setActiveSlideId: (id) => set({ activeSlideId: id }),
@@ -89,6 +95,13 @@ export const useAppStore = create<AppState>()(
             setHeatmapData: (data) => set({ heatmapData: data }),
             setStagingMode: (mode) => set({ stagingMode: mode }),
             setOutlineNotice: (notice) => set({ outlineNotice: notice }),
+
+            // A paginate answer for plans nobody has saved yet. One for a section with nothing waiting is dropped:
+            // the saved pages are the truth for it.
+            setLivePages: (nodeId, pages) => {
+                if (!planSavePending(nodeId)) return;
+                set((state) => ({ livePages: { ...state.livePages, [nodeId]: pages } }));
+            },
 
             updateNodeContentJson: (nodeId, json) => {
                 set((state) => ({
@@ -110,6 +123,7 @@ export const useAppStore = create<AppState>()(
                             : n;
                     });
                     set({ structure: nodes, projectStatus: 'ready' });
+                    schedulePages(set, get);
                     // The concepts view never breaks the outline: a failure leaves it empty.
                     let concepts: Record<string, SectionConcepts> = {};
                     try {
@@ -268,6 +282,34 @@ const targetTimers: Record<string, ReturnType<typeof setTimeout>> = {};
 const planBusy: Record<string, boolean> = {};
 const planAgain: Record<string, boolean> = {};
 
+// GET /draft/pages, 500 ms after the last reason to ask, one request out at a time; the newest answer wins.
+// A failure leaves the pages as they were and shows nothing.
+let pagesTimer: ReturnType<typeof setTimeout> | undefined;
+let pagesBusy = false;
+let pagesAgain = false;
+
+function schedulePages(set: Setter, get: () => AppState) {
+    if (pagesTimer) clearTimeout(pagesTimer);
+    pagesTimer = setTimeout(() => { pagesTimer = undefined; void fetchPages(set, get); }, 500);
+}
+
+async function fetchPages(set: Setter, get: () => AppState) {
+    if (pagesBusy) { pagesAgain = true; return; }
+    const projectId = get().projectId;
+    if (!projectId) return;
+    pagesBusy = true;
+    let answer: PagesView | null = null;
+    try {
+        answer = await api.getDraftPages(projectId);
+    } catch {
+        answer = null;
+    } finally {
+        pagesBusy = false;
+    }
+    if (pagesAgain) { pagesAgain = false; void fetchPages(set, get); return; } // asked again meanwhile: this answer is old
+    if (answer && get().projectId === projectId) set(() => ({ pages: answer }));
+}
+
 const planSavePending = (nodeId: string) => !!planTimers[nodeId] || !!planBusy[nodeId];
 
 type Setter = (fn: (s: AppState) => Partial<AppState>) => void;
@@ -295,6 +337,19 @@ async function savePlans(nodeId: string, set: Setter, get: () => AppState) {
                 ? { ...n, content_markdown: answer.content_markdown, slide_plans: { ...n.slide_plans, rev: answer.rev } }
                 : n),
         }));
+        // The saved pages take over from the live ones, so the preview does not flicker back while GET /draft/pages is asked.
+        if (!planTimers[nodeId] && !planAgain[nodeId]) {
+            set((s) => {
+                const live = s.livePages[nodeId];
+                const rest = { ...s.livePages };
+                delete rest[nodeId];
+                return {
+                    livePages: rest,
+                    pages: live && s.pages ? { ...s.pages, sections: { ...s.pages.sections, [nodeId]: stampSection(live, nodeId) } } : s.pages,
+                };
+            });
+        }
+        schedulePages(set, get);
     } catch (e) {
         const { status, detail } = httpError(e);
         const problems = (detail as { problems?: string[] } | undefined)?.problems;
@@ -304,6 +359,7 @@ async function savePlans(nodeId: string, set: Setter, get: () => AppState) {
             planAgain[nodeId] = false;
             planBusy[nodeId] = false;
             planMessage(set, nodeId, 'This section changed elsewhere; reloaded.');
+            set((s) => { const rest = { ...s.livePages }; delete rest[nodeId]; return { livePages: rest }; });
             await get().fetchStructure();
         } else if (status === 422 && Array.isArray(problems)) {
             planMessage(set, nodeId, `The slides could not be saved: ${problems.join('; ')}`);
