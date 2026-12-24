@@ -18,15 +18,18 @@ where mathtext draws them (_tighten).
 
 Two environments are laid out here, not by mathtext (which has none): a formula is
 [prefix] \\begin{E} body \\end{E} [suffix] with E = aligned or cases, exactly one environment. Rows split on
-\\\\, \\\\* or \\\\[dim] (the dimension is ignored; a trailing one is ignored too), cells on &; newlines and runs of spaces in the body are spaces; a [t], [b] or
+\\\\, \\\\* or \\\\[dim] (the dimension is ignored; a trailing one is ignored too; a bracket that holds
+no dimension is text of the next row), cells on &; newlines and runs of spaces in the body are spaces; a [t], [b] or
 [c] after \\begin{aligned} is accepted and ignored. Every cell is drawn by mathtext on its own, at computed
 positions (_layout): aligned pairs its columns right, left, right, left... on one alignment point per pair,
 2 em between pairs; cases is two left-aligned columns 1 em apart behind a left brace. Rows are at least
 1.2 em apart. The block is centred on the math axis of the prefix. Limits: MAX_ROWS rows, MAX_PAIRS aligned
-pairs (8 columns), and as many cases rows as the brace construction reaches (_brace).
+pairs (8 columns), and as many cases rows as the brace construction reaches (_brace). A binary operator that
+starts a right-hand aligned cell is spaced as binary, as in TeX.
 
-Still refused, with the parser's message: other environments (matrix...), \\\\ or & outside an environment,
-a second or nested environment, \\boxed, \\underbrace/\\overbrace, \\SI and \\ce.
+Refused with a message of their own: other environments (matrix...), \\\\ or & outside an environment,
+a second or nested environment, and an environment with nothing in any cell. Still refused with the parser's
+message: \\boxed, \\underbrace/\\overbrace, \\SI and \\ce.
 """
 import io
 import re
@@ -61,12 +64,20 @@ def _is_environment(tex: str) -> bool:
     return bool(_ENV_WORD.search(tex))
 
 
+def _strip(tex: str) -> str:
+    """strip() that keeps the space of a trailing control space (`\\ `): a lone backslash would escape the closing $."""
+    out = tex.strip()
+    if (len(out) - len(out.rstrip("\\"))) % 2 and tex.rstrip() != tex:
+        out += " "
+    return out
+
+
 def _clean(tex: str) -> str:
-    tex = (tex or "").strip()
+    tex = _strip(tex or "")
     # People paste "$...$", "$$...$$", "\(...\)" or "\[...\]"; mathtext wants the bare expression.
     for left, right in (("$$", "$$"), ("$", "$"), ("\\(", "\\)"), ("\\[", "\\]")):
         if len(tex) > len(left) + len(right) and tex.startswith(left) and tex.endswith(right):
-            tex = tex[len(left):-len(right)].strip()
+            tex = _strip(tex[len(left):-len(right)])
             break
     if not tex:
         raise FormulaError("Type a formula first.")
@@ -217,8 +228,15 @@ EM = float(FONT_SIZE)  # points
 _ENV_TAG = re.compile(r"\\(begin|end)\s*\{([^}]*)\}")
 _LEFT = re.compile(r"\\left(?![A-Za-z])")
 _RIGHT = re.compile(r"\\right(?![A-Za-z])")
-# \\, \\*, \\[dim] and \\*[dim] break a row; the star and the option must follow the \\ at once (\\ [a,b] keeps its bracket)
-_ROW_BREAK = re.compile(r"\\\\\*?(?:\[[^\]]*\])?")
+# \\, \\*, \\[dim] and \\*[dim] break a row; the star and the option must follow the \\ at once (\\ [a,b] keeps its bracket).
+# The bracket is an option only when it holds a TeX dimension or a length command; otherwise it starts the next row.
+_DIMENSION = r"[+-]?\s*(?:\d+(?:\.\d*)?|\.\d+)\s*(?:pt|em|ex|mm|cm|in|bp|pc|dd|cc|sp|mu)"
+_LENGTH = (r"\\(?:jot|baselineskip|lineskip|parskip|parindent|smallskipamount|medskipamount|bigskipamount"
+           r"|arraycolsep|tabcolsep|itemsep|parsep|topsep|partopsep)")
+_ROW_BREAK = re.compile(rf"\\\\\*?(?:\[\s*(?:{_DIMENSION}|{_LENGTH})\s*\])?")
+# an operator that TeX spaces as binary after the {} that aligned puts before a right-hand cell
+_BINARY_START = re.compile(r"(?:[+*-]|\\(?:pm|mp|times|cdot|div|ast|star|circ|bullet|oplus|ominus|otimes|odot"
+                           r"|cup|cap|sqcup|sqcap|vee|wedge|setminus)(?![A-Za-z]))")
 _OPTION = re.compile(r"^\s*\[[tbc]\]")
 
 
@@ -315,11 +333,11 @@ def _split_environment(tex):
             raise FormulaError(STRAY_AMPERSAND)
     if kind == "aligned":
         body = _OPTION.sub("", body, count=1)
-    body = re.sub(r"\s+", " ", body).strip()
-    rows = [[c.strip() for c in _AMPERSAND.split(r)] for r in _ROW_BREAK.split(body)]
+    body = _strip(re.sub(r"\s+", " ", body))
+    rows = [[_strip(c) for c in _AMPERSAND.split(r)] for r in _ROW_BREAK.split(body)]
     if len(rows) > 1 and rows[-1] == [""]:
         rows.pop()  # a trailing \\ before \end is not a row
-    if rows == [[""]]:
+    if not any(c for r in rows for c in r):
         raise FormulaError(f"The {kind} environment is empty.")
     if len(rows) > MAX_ROWS:
         raise FormulaError(f"At most {MAX_ROWS} rows in an environment; this one has {len(rows)}.")
@@ -328,8 +346,7 @@ def _split_environment(tex):
         raise FormulaError(f"At most {MAX_PAIRS} aligned pairs (8 columns, separated by &); this has {widest}.")
     if kind == "cases" and widest > 2:
         raise FormulaError("A cases row has at most two cells: the value and its condition.")
-    return kind, prefix.strip(), rows, suffix.strip()
-
+    return kind, _strip(prefix), rows, _strip(suffix)
 
 
 @lru_cache(maxsize=512)
@@ -393,11 +410,23 @@ def _brace(height):
     return None
 
 
-@lru_cache(maxsize=256)
-def _render_environment(tex: str) -> bytes:
+class Piece(NamedTuple):
+    role: str  # "prefix", "suffix", "cell" or "brace"
+    row: int
+    col: int
+    text: str  # the mathtext drawn there
+    x: float  # points, left edge
+    y: float  # points, baseline, up
+    size: tuple  # (width, height, depth) in points
+
+
+def _compose(tex: str):
+    """(Layout, pieces) of an environment formula: what _figure draws and where."""
     kind, prefix, rows, suffix = _split_environment(tex)
     fix = lambda s: _tighten(_rewrite(s)) if s else ""  # noqa: E731
     cells = [[fix(c) for c in r] for r in rows]
+    if kind == "aligned":
+        cells = [["{}" + c if i % 2 and _BINARY_START.match(c) else c for i, c in enumerate(r)] for r in cells]
     prefix, suffix = fix(prefix), fix(suffix)
     metrics = [[_measure(c) for c in r] for r in cells]
     pm, sm = _measure(prefix), _measure(suffix)
@@ -409,19 +438,33 @@ def _render_environment(tex: str) -> bytes:
             raise FormulaError("The cases brace can't reach this tall a block; use fewer or shorter rows.")
         brace_tex, brace = picked
     layout = _layout(kind, metrics, pm, sm, brace)
-    with rc_context({"mathtext.fontset": "cm"}):
-        fig = Figure()
+    pieces = []
+    for p in layout.pieces:
+        text = prefix if p.role == "prefix" else suffix if p.role == "suffix" else cells[p.row][p.col]
+        size = pm if p.role == "prefix" else sm if p.role == "suffix" else metrics[p.row][p.col]
+        pieces.append(Piece(p.role, p.row, p.col, text, p.x, p.y, size))
+    if layout.brace:
+        pieces.append(Piece("brace", 0, 0, brace_tex, layout.brace[0], layout.brace[1], brace))
+    return layout, tuple(pieces)
 
-        def put(x, y, s):
-            if s:
-                fig.text(x / 72, y / 72, f"${s}$", fontsize=FONT_SIZE, color=COLOR, va="baseline",
-                         transform=fig.dpi_scale_trans)
-        for p in layout.pieces:
-            put(p.x, p.y, prefix if p.role == "prefix" else suffix if p.role == "suffix" else cells[p.row][p.col])
-        if layout.brace:
-            put(layout.brace[0], layout.brace[1], brace_tex)
+
+def _figure(pieces):
+    """A figure with every piece at its place. Positions are in figure coordinates: savefig's tight bbox moves
+    only those, so anything placed by another transform is cut off."""
+    fig = Figure()
+    w_in, h_in = fig.get_size_inches()
+    for _, _, _, s, x, y, _ in pieces:
+        if s:
+            fig.text(x / 72 / w_in, y / 72 / h_in, f"${s}$", fontsize=FONT_SIZE, color=COLOR, va="baseline")
+    return fig
+
+
+@lru_cache(maxsize=256)
+def _render_environment(tex: str) -> bytes:
+    _, pieces = _compose(tex)
+    with rc_context({"mathtext.fontset": "cm"}):
         buf = io.BytesIO()
-        fig.savefig(buf, format="png", dpi=DPI, transparent=True, bbox_inches="tight", pad_inches=0.04)
+        _figure(pieces).savefig(buf, format="png", dpi=DPI, transparent=True, bbox_inches="tight", pad_inches=0.04)
     return buf.getvalue()
 
 
