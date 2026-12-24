@@ -27,7 +27,7 @@ positions (_layout): aligned pairs its columns right, left, right, left... on on
 pairs (8 columns), and as many cases rows as the brace construction reaches (_brace). A binary operator that
 starts a right-hand aligned cell is spaced as binary, as in TeX.
 
-Refused with a message of their own: other environments (matrix...), \\\\ or & outside an environment,
+Refused with a message of their own: other environments (matrix...), \\\\ outside an environment, & beside one,
 a second or nested environment, and an environment with nothing in any cell. Still refused with the parser's
 message: \\boxed, \\underbrace/\\overbrace, \\SI and \\ce.
 """
@@ -55,7 +55,7 @@ class FormulaError(ValueError):
 
 
 ONE_LINE = "One line only: insert each line of a multi-line formula as its own formula."
-STRAY_AMPERSAND = "An & belongs inside an aligned or cases environment; there is none here."
+STRAY_AMPERSAND = "An & next to an environment belongs inside it, in one of its cells."
 _AMPERSAND = re.compile(r"(?<!\\)&")  # \& is a printed ampersand
 _ENV_WORD = re.compile(r"\\(?:begin|end)(?![A-Za-z])")
 
@@ -86,8 +86,7 @@ def _clean(tex: str) -> str:
     if not _is_environment(tex):
         if "\n" in tex or "\\\\" in tex:
             raise FormulaError(ONE_LINE)
-        if _AMPERSAND.search(tex):
-            raise FormulaError(STRAY_AMPERSAND)
+        # a one-line formula keeps a plain & as text, as before environments were drawn ("R & D")
     if "$" in tex:
         raise FormulaError("Leave out the $ signs inside the formula.")
     return tex

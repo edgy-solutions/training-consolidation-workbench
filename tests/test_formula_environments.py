@@ -229,10 +229,9 @@ def test_the_pair_limit_is_four():
     (r"\begin{aligned} a &= b \end{cases}", "the names must match"),
     (r"\end{aligned} a \begin{aligned}", "needs its own \\end"),
     ("a \\\\ b", "One line only: insert each line of a multi-line formula as its own formula."),
-    (r"a &= b", "An & belongs inside an aligned or cases environment"),
     (r"x \begin{aligned} a \end{aligned} \\ y", "One line only"),
-    (r"x \begin{aligned} a \end{aligned} & y", "An & belongs inside"),
-    (r"x & y \begin{aligned} a \end{aligned}", "An & belongs inside"),
+    (r"x \begin{aligned} a \end{aligned} & y", "An & next to an environment belongs inside it"),
+    (r"x & y \begin{aligned} a \end{aligned}", "An & next to an environment belongs inside it"),
     (r"\left( \begin{aligned} a \end{aligned} \right)", "can't reach around an environment"),
     (r"\left( \begin{aligned} a \end{aligned}", "can't reach around an environment"),
     (r"\begin{aligned} a \end{aligned} \right)", "can't reach around an environment"),
@@ -259,6 +258,13 @@ def test_a_formula_without_an_environment_is_untouched():
     assert render_formula(r"F_n = \sqrt{K/M}") == F._render(r"F_n = \sqrt{K/M}")
 
 
+@pytest.mark.parametrize("tex", [r"R & D", r"\text{R & D} = x", r"\mathrm{S&P}_{500}", r"a &= b"])
+def test_a_plain_ampersand_in_a_one_line_formula_draws_as_it_did_before_environments(tex):
+    png = render_formula(tex)  # these drew before environments were laid out; saved ones must still draw
+    assert png == F._render(F._tighten(F._rewrite(tex)))
+    assert Image.open(io.BytesIO(png)).getchannel("A").getbbox() is not None
+
+
 # ---- the route and the export -------------------------------------------------------------------------------
 
 def test_the_route_draws_a_cases_formula_and_names_what_it_refuses():
@@ -271,8 +277,10 @@ def test_the_route_draws_a_cases_formula_and_names_what_it_refuses():
     assert client.get(formula_link(ALIGNED_TEX.replace(" \\\\ ", " \\\\\n "))).status_code == 200
     bad = client.get(formula_link(r"\begin{matrix} a \end{matrix}"))
     assert bad.status_code == 422 and "matrix" in bad.json()["detail"]
-    stray = client.get(formula_link("a & b"))
-    assert stray.status_code == 422 and "An & belongs inside" in stray.json()["detail"]
+    amp = client.get(formula_link("R & D"))
+    assert amp.status_code == 200 and amp.content == render_formula("R & D")
+    stray = client.get(formula_link(r"x & y \begin{aligned} a \end{aligned}"))
+    assert stray.status_code == 422 and "An & next to an environment" in stray.json()["detail"]
 
 
 def test_the_export_draws_what_the_preview_draws():
