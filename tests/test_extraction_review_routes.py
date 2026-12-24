@@ -335,3 +335,65 @@ def test_history_holds_only_entries_for_the_current_text(client, monkeypatch, tm
     r = client.get("/extraction-review/piece", params=q).json()
     assert r["piece"]["text_sha256"] != p["text_sha256"]
     assert r["history"] == [] and r["piece"]["latest"] is None
+
+
+# ---- rev-a's L6, L17, L18 on #50: the ledger's conflict and the API's view of an entry ----
+
+def test_the_real_ledgers_taken_seq_wording_is_a_409_that_names_no_key(client, monkeypatch):
+    """doc-tools' put_new raises LedgerError(f"entry already exists: {key}"); record_verdict maps it to 409 by that wording."""
+    p = pid(client, "#purge-term")
+    key = f"{p['doc_id']}/{p['piece_id']}/{p['text_sha256']}/000001.json"
+
+    def taken(**kw):
+        raise ledger_mod.LedgerError(f"entry already exists: {key}")
+    monkeypatch.setattr(ledger_mod.ledger(), "record", taken)
+    r = verdict(client, p, "rejected")
+    assert (r.status_code, r.json()["detail"]) == (409, "Another verdict was recorded meanwhile. Reload it.")
+    assert key not in r.text and p["piece_id"] not in r.text and p["doc_id"] not in r.text
+
+
+def test_a_ledger_refusal_the_screen_does_not_know_is_fixed_text_that_names_no_key(client, monkeypatch):
+    """doc-tools reads a stored entry and raises LedgerError(f"{key}: not JSON"); that wording never reaches the reviewer."""
+    p = pid(client, "#purge-term")
+    key = f"{p['doc_id']}/{p['piece_id']}/{p['text_sha256']}/000001.json"
+
+    def broken(**kw):
+        raise ledger_mod.LedgerError(f"{key}: not JSON")
+    monkeypatch.setattr(ledger_mod.ledger(), "record", broken)
+    r = verdict(client, p, "rejected")
+    assert (r.status_code, r.json()["detail"]) == (500, "The review ledger refused this verdict. Nothing was recorded.")
+    assert key not in r.text and p["piece_id"] not in r.text and p["doc_id"] not in r.text and "JSON" not in r.text
+
+
+def _no_schema_and_null_types(entry, chosen=None):
+    assert "schema" not in entry
+    assert entry["suggested_type"] is None
+    assert entry["chosen_type"] == chosen
+
+
+def test_every_route_shows_the_entry_view_not_the_stored_entry(client):
+    p = pid(client, "#purge-term")
+    r = verdict(client, p, "rejected")
+    assert r.status_code == 200
+    _no_schema_and_null_types(r.json())
+    detail = client.get("/extraction-review/piece", params={"doc_id": p["doc_id"], "piece_id": p["piece_id"]}).json()
+    _no_schema_and_null_types(detail["piece"]["latest"])
+    _no_schema_and_null_types(detail["history"][0])
+    _no_schema_and_null_types(pid(client, "#purge-term")["latest"])  # the queue
+
+
+def test_an_untyped_proposal_shows_suggested_type_null(client, monkeypatch):
+    import dataclasses
+    from src.extraction_review import pieces as pieces_mod
+    source = pieces_mod.piece_source()
+    untyped = [dataclasses.replace(x, suggested_type=None) if x.piece_id.endswith("#team-proposed") else x for x in source.pieces()]
+    monkeypatch.setattr(pieces_mod, "piece_source", lambda: type("S", (), {"pieces": lambda self: untyped,
+                                                                           "source_lines": source.source_lines})())
+    p = pid(client, "#team-proposed")
+    assert p["suggested_type"] is None
+    r = verdict(client, p, "approved", chosen_type="note")
+    assert r.status_code == 200
+    _no_schema_and_null_types(r.json(), chosen="note")
+    detail = client.get("/extraction-review/piece", params={"doc_id": p["doc_id"], "piece_id": p["piece_id"]}).json()
+    _no_schema_and_null_types(detail["piece"]["latest"], chosen="note")
+    assert ledger_mod.ledger().latest(p["doc_id"], p["piece_id"], p["text_sha256"]).suggested_type == "untyped"
