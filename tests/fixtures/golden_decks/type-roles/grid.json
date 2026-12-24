@@ -1,0 +1,59 @@
+{
+  "slide_type": "grid",
+  "slides": [
+    {
+      "figures": [
+        "fixture://images/895392accf24--slide_4_img_0.png"
+      ],
+      "layout": "concept-with-figure",
+      "notes": "Presenter note for the grid section.\nSources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for grid",
+      "pictures": 1,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Quick checks"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "Short check 1",
+            "Short check 2",
+            "Short check 3",
+            "Short check 4"
+          ]
+        },
+        {
+          "idx": 3,
+          "picture": true
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for grid",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Quick checks (cont.)"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "Short check 5",
+            "Short check 6",
+            "Short check 7"
+          ]
+        }
+      ],
+      "tables": []
+    }
+  ],
+  "template": "type-roles"
+}

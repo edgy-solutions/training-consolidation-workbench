@@ -1,0 +1,75 @@
+{
+  "slide_type": "split",
+  "slides": [
+    {
+      "figures": [
+        "fixture://images/895392accf24--slide_4_img_0.png"
+      ],
+      "layout": "concept-with-figure",
+      "notes": "Presenter note for the split section.\nSources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for split",
+      "pictures": 1,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Assembly overview"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "Sentence 1 states one further generic detail about the inspected assembly. Sentence 2 states one further generic detail about the inspected assembly. Sentence 3 states one further generic detail about the inspected assembly."
+          ]
+        },
+        {
+          "idx": 3,
+          "picture": true
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for split",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Assembly overview (cont.)"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "Sentence 4 states one further generic detail about the inspected assembly. Sentence 5 states one further generic detail about the inspected assembly. Sentence 6 states one further generic detail about the inspected assembly."
+          ]
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for split",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Assembly overview (cont.)"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "Sentence 7 states one further generic detail about the inspected assembly. Sentence 8 states one further generic detail about the inspected assembly. Sentence 9 states one further generic detail about the inspected assembly."
+          ]
+        }
+      ],
+      "tables": []
+    }
+  ],
+  "template": "standin"
+}

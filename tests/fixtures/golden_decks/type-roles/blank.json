@@ -1,0 +1,54 @@
+{
+  "slide_type": "blank",
+  "slides": [
+    {
+      "figures": [
+        "fixture://images/895392accf24--slide_4_img_0.png"
+      ],
+      "layout": "concept-with-figure",
+      "notes": "Presenter note for the blank section.\nSources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for blank",
+      "pictures": 1,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Free notes"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "Sentence 1 states one further generic detail about the inspected assembly. Sentence 2 states one further generic detail about the inspected assembly. Sentence 3 states one further generic detail about the inspected assembly. Sentence 4 states one further generic detail about the inspected assembly. Sentence 5 states one further generic detail about the inspected assembly. Sentence 6 states one further generic detail about the inspected assembly. Sentence 7 states one further generic detail about the inspected assembly."
+          ]
+        },
+        {
+          "idx": 3,
+          "picture": true
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for blank",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Free notes (cont.)"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "Sentence 8 states one further generic detail about the inspected assembly. Sentence 9 states one further generic detail about the inspected assembly. Sentence 10 states one further generic detail about the inspected assembly. Sentence 11 states one further generic detail about the inspected assembly. Sentence 12 states one further generic detail about the inspected assembly. Sentence 13 states one further generic detail about the inspected assembly. Sentence 14 states one further generic detail about the inspected assembly."
+          ]
+        }
+      ],
+      "tables": []
+    }
+  ],
+  "template": "type-roles"
+}

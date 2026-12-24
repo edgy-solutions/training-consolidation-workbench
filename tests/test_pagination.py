@@ -194,6 +194,19 @@ def test_every_type_has_a_capacity_and_a_purpose():
     assert caps["documentary"] == {"lines": 5, "chars_per_line": None, "words": None, "figures": 1, "table_rows": None}
 
 
+def test_the_whole_default_capacity_table_is_pinned():
+    # Every type's defaults, so a changed capacity fails here and not only in an old export golden.
+    assert capacities() == {
+        "documentary":     {"lines": 5,  "chars_per_line": None, "words": None, "figures": 1, "table_rows": None},
+        "split":           {"lines": 6,  "chars_per_line": 40,   "words": 80,   "figures": 1, "table_rows": 6},
+        "grid":            {"lines": 4,  "chars_per_line": 30,   "words": 40,   "figures": 1, "table_rows": 4},
+        "hero":            {"lines": 2,  "chars_per_line": 40,   "words": 25,   "figures": 1, "table_rows": 0},
+        "content_caption": {"lines": 3,  "chars_per_line": 60,   "words": 40,   "figures": 1, "table_rows": 3},
+        "table":           {"lines": 10, "chars_per_line": 80,   "words": 150,  "figures": 1, "table_rows": 8},
+        "blank":           {"lines": 8,  "chars_per_line": 70,   "words": 120,  "figures": 1, "table_rows": 8},
+    }
+
+
 def mapping(**kw):
     return Mapping(path=Path("."), version=1, template="t.pptx", roles={}, **kw)
 

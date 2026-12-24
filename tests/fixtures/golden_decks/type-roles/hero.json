@@ -1,0 +1,96 @@
+{
+  "slide_type": "hero",
+  "slides": [
+    {
+      "figures": [],
+      "layout": "section",
+      "notes": "Presenter note for the hero section.\nSources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for hero",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Key statement"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "Every connection is checked twice before the line is pressurised, and no"
+          ]
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "section",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for hero",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Key statement (cont.)"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "exception is made for a connection that was checked yesterday by someone else on"
+          ]
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "section",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for hero",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Key statement (cont.)"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "the crew."
+          ]
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [
+        "fixture://images/895392accf24--slide_4_img_0.png"
+      ],
+      "layout": "concept-with-figure",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for hero",
+      "pictures": 1,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Hero image"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            ""
+          ]
+        },
+        {
+          "idx": 3,
+          "picture": true
+        }
+      ],
+      "tables": []
+    }
+  ],
+  "template": "type-roles"
+}

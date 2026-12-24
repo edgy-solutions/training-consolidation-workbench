@@ -1,0 +1,169 @@
+{
+  "slide_type": "content_caption",
+  "slides": [
+    {
+      "figures": [
+        "fixture://images/895392accf24--slide_4_img_0.png"
+      ],
+      "layout": "concept-with-figure",
+      "notes": "Presenter note for the content_caption section.\nSources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for content_caption",
+      "pictures": 1,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Captioned figure"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "Figure 1: the assembly in its rest position."
+          ]
+        },
+        {
+          "idx": 3,
+          "picture": true
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for content_caption",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Captioned table"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "Measured values for the sample."
+          ]
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for content_caption",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Captioned table (cont.)"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "| Item | Value | Unit |",
+            "|---|---|---|",
+            "| Item 1 | 10 | mm |"
+          ]
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for content_caption",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Captioned table (cont.)"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "| Item | Value | Unit |",
+            "|---|---|---|",
+            "| Item 2 | 20 | mm |"
+          ]
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for content_caption",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Captioned table (cont.)"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "| Item | Value | Unit |",
+            "|---|---|---|",
+            "| Item 3 | 30 | mm |"
+          ]
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for content_caption",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Captioned table (cont.)"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "| Item | Value | Unit |",
+            "|---|---|---|",
+            "| Item 4 | 40 | mm |"
+          ]
+        }
+      ],
+      "tables": []
+    },
+    {
+      "figures": [],
+      "layout": "concept",
+      "notes": "Sources: hydraulics_fixture.pptx, slides 1, 2\nConcepts: Concept for content_caption",
+      "pictures": 0,
+      "placeholders": [
+        {
+          "idx": 0,
+          "text": [
+            "Captioned table (cont.)"
+          ]
+        },
+        {
+          "idx": 1,
+          "text": [
+            "| Item | Value | Unit |",
+            "|---|---|---|",
+            "| Item 5 | 50 | mm |"
+          ]
+        }
+      ],
+      "tables": []
+    }
+  ],
+  "template": "type-roles"
+}
