@@ -81,14 +81,18 @@ def _group(s: str, i: int):
         i += 1
     if i >= len(s) or s[i] != "{":
         return None
-    depth = 0
-    for j in range(i, len(s)):
+    depth, j = 0, i
+    while j < len(s):
+        if s[j] == "\\":  # an escaped character (\{ \}) is printed, not a brace
+            j += 2
+            continue
         if s[j] == "{":
             depth += 1
         elif s[j] == "}":
             depth -= 1
             if depth == 0:
                 return s[i + 1:j], j + 1
+        j += 1
     return None
 
 
@@ -108,14 +112,16 @@ def _rewrite(tex: str) -> str:
         if word in _RENAME:
             out.append("\\" + _RENAME[word])
         elif word in _DROP:
-            pass
+            out.append(" ")  # a space, so the neighbours never join into another word
         elif word in ("label", "color") and first:
+            out.append(" ")
             pos = first[1]
         elif word == "tag" and first:
-            tags.append(first[0])
+            out.append(" ")
+            tags.append(_rewrite(first[0]))
             pos = first[1]
         elif word == "textcolor" and second:
-            out.append(_rewrite(second[0]))
+            out.append("{" + _rewrite(second[0]) + "}")  # braces keep a script's argument whole
             pos = second[1]
         elif word == "stackrel" and second:
             out.append("\\overset{%s}{%s}" % (_rewrite(first[0]), _rewrite(second[0])))

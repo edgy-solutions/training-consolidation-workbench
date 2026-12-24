@@ -24,6 +24,8 @@ PAIRS = [
     (r"\textcolor{red}{\frac{a}{b}}", r"\frac{a}{b}"),
     (r"\stackrel{\frac{a}{b}}{=}", r"\overset{\frac{a}{b}}{=}"),
     (r"x \tag{1}", r"x \quad(1)"),
+    (r"\Big( x \Big)", r"( x )"),
+    (r"\bigg( x \bigg)", r"( x )"),
 ]
 
 
@@ -64,3 +66,68 @@ def test_still_refused_with_the_existing_messages(tex, says):
     with pytest.raises(FormulaError) as e:
         render_formula(tex)
     assert says in str(e.value)
+
+
+@pytest.mark.parametrize("alias,canonical", [
+    (r"a \cdot\textcolor{red}{s}", r"a \cdot s"),
+    (r"x \in\textcolor{red}{t}", r"x \in t"),
+    (r"\ne\color{red}g", r"\ne g"),
+    (r"\alpha\label{a}b", r"\alpha b"),
+    (r"\cdot\tag{1}s", r"\cdot s \quad(1)"),
+    (r"\alpha\displaystyle b", r"\alpha b"),
+])
+def test_a_removed_command_never_joins_letters(alias, canonical):
+    assert render_formula(alias) == render_formula(canonical)
+
+
+@pytest.mark.parametrize("alias,canonical", [
+    (r"x^\textcolor{red}{10}", r"x^{10}"),
+    (r"x_\textcolor{red}{ij}", r"x_{ij}"),
+])
+def test_textcolor_keeps_a_scripts_argument_whole(alias, canonical):
+    assert render_formula(alias) == render_formula(canonical)
+
+
+@pytest.mark.parametrize("alias,canonical", [
+    (r"\xrightarrow{\}}", r"\overset{\}}{\rightarrow}"),
+    (r"\stackrel{\{a}{=}", r"\overset{\{a}{=}"),
+    (r"\textcolor{red}{\{} a", r"{\{} a"),
+])
+def test_escaped_braces_are_not_counted(alias, canonical):
+    assert render_formula(alias) == render_formula(canonical)
+
+
+def test_a_balanced_escaped_pair_still_draws():
+    assert render_formula(r"\{a\}").startswith(b"\x89PNG")
+
+
+@pytest.mark.parametrize("alias,canonical", [
+    (r"A \xrightarrow{a \le b} B", r"A \overset{a \leq b}{\rightarrow} B"),
+    (r"A \xleftarrow{a \le b} B", r"A \overset{a \leq b}{\leftarrow} B"),
+    (r"\stackrel{\le}{\ge}", r"\overset{\leq}{\geq}"),
+    (r"\textcolor{red}{a \le b}", r"{a \leq b}"),
+    (r"\tag{1} x", r"x \quad(1)"),
+    (r"x \tag{1} \tag{2}", r"x \quad(2)"),
+    (r"\stackrel {a} {=}", r"\overset{a}{=}"),
+    (r"\textcolor {red} {x}", r"{x}"),
+    (r"x \tag{\bm{a}}", r"x \quad(\boldsymbol{a})"),
+])
+def test_arguments_are_rewritten_and_placed(alias, canonical):
+    assert render_formula(alias) == render_formula(canonical)
+
+
+def test_stackrel_without_a_second_argument_is_refused_cleanly():
+    assert _rewrite(r"\stackrel{a}") == r"\stackrel{a}"  # left for mathtext, no TypeError
+    with pytest.raises(FormulaError):
+        render_formula(r"\stackrel{a}")
+
+
+def test_the_length_limit_counts_what_was_typed():
+    at_limit = "x" + r"\le " * 99 + r"\le"
+    assert len(at_limit) == 400
+    assert render_formula(at_limit).startswith(b"\x89PNG")
+    padded = "x" + r"\displaystyle" * 30 + "y" * 10
+    assert len(padded) == 401
+    with pytest.raises(FormulaError) as e:
+        render_formula(padded)
+    assert "the limit is 400" in str(e.value)
