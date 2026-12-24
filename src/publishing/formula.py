@@ -51,7 +51,9 @@ import matplotlib
 
 matplotlib.use("Agg")
 from matplotlib import rc_context  # noqa: E402
+from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
+from matplotlib.transforms import Bbox  # noqa: E402
 
 ROUTE = "/source/formula.png"
 MAX_TEX = 400
@@ -596,12 +598,37 @@ def _figure(pieces):
     return fig
 
 
+def _ink_box(fig, pieces):
+    """The box in inches to save a matrix with delimiters in, padding included.
+
+    savefig's tight box takes the delimiter piece's advance boxes, side bearings of more than an em on tall ones, so
+    across, the box runs over the other pieces' text boxes and the delimiters' ink. Up and down it is the tight box."""
+    fig.dpi = DPI  # text is measured at the resolution it is saved at
+    renderer = FigureCanvasAgg(fig).get_renderer()
+    tight = fig.get_tightbbox(renderer)
+    xs = []  # inches
+    for piece, artist in zip([p for p in pieces if p.text], fig.texts):
+        if piece.role == "delimiters":
+            glyphs = _glyphs(piece.text)
+            if not piece.text.startswith(r"\left. "):
+                xs.append((piece.x + glyphs[0][1]) / 72)
+            if not piece.text.endswith(r"\right."):
+                xs.append((piece.x + glyphs[-1][2]) / 72)
+        else:
+            box = artist.get_window_extent(renderer)  # pixels
+            xs += [box.x0 / DPI, box.x1 / DPI]
+    # savefig pads only a box it computes itself, so this one is padded here
+    return Bbox.from_extents(min(xs), tight.y0, max(xs), tight.y1).padded(0.04)
+
+
 @lru_cache(maxsize=256)
 def _render_environment(tex: str) -> bytes:
     _, pieces = _compose(tex)
     with rc_context({"mathtext.fontset": "cm"}):
         buf = io.BytesIO()
-        _figure(pieces).savefig(buf, format="png", dpi=DPI, transparent=True, bbox_inches="tight", pad_inches=0.04)
+        fig = _figure(pieces)
+        box = _ink_box(fig, pieces) if any(p.role == "delimiters" for p in pieces) else "tight"
+        fig.savefig(buf, format="png", dpi=DPI, transparent=True, bbox_inches=box, pad_inches=0.04)
     return buf.getvalue()
 
 

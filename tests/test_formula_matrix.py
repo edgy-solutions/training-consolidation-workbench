@@ -149,13 +149,19 @@ def cropped(tex):
     return a[top:bottom, left:right]
 
 
+def crop_of(fig, pieces):
+    """The box, in inches, that the picture was saved in."""
+    if any(q.role == "delimiters" for q in pieces):
+        return F._ink_box(fig, pieces)
+    fig.dpi = F.DPI
+    return fig.get_tightbbox(FigureCanvasAgg(fig).get_renderer()).padded(0.04)
+
+
 def drawn(tex):
     """(ink mask, layout, [(piece, ink bounds)] of the cells, prefix and suffix, picture height)."""
     layout, pieces = F._compose(F._clean(tex))
     with rc_context({"mathtext.fontset": "cm"}):
-        fig = F._figure(pieces)
-        fig.dpi = F.DPI
-        crop = fig.get_tightbbox(FigureCanvasAgg(fig).get_renderer()).padded(0.04)
+        crop = crop_of(F._figure(pieces), pieces)
     ink = rgba(render_formula(tex))[:, :, 3] > 32
     height, width = ink.shape
     assert abs(width - crop.width * F.DPI) <= 1 and abs(height - crop.height * F.DPI) <= 1
@@ -230,9 +236,7 @@ def ink_gaps(tex):
     layout, pieces = F._compose(F._clean(tex))
     boxes = [(p.x, p.x + p.size[0]) for p in pieces if p.role == "cell" and p.text]
     with rc_context({"mathtext.fontset": "cm"}):
-        fig = F._figure(pieces)
-        fig.dpi = F.DPI
-        x0 = fig.get_tightbbox(FigureCanvasAgg(fig).get_renderer()).padded(0.04).x0 * F.DPI
+        x0 = crop_of(F._figure(pieces), pieces).x0 * F.DPI
     start, end = min(b[0] for b in boxes) * PX - x0, max(b[1] for b in boxes) * PX - x0
     assert (start, end) == pytest.approx((layout.block[0] * PX - x0, layout.block[1] * PX - x0), abs=1)
     ink = rgba(render_formula(tex))[:, :, 3] > 32
@@ -326,6 +330,34 @@ def test_the_missing_side_of_a_deck_form_draws_nothing():
     ink, _, cells, _ = drawn(deck(".", ")", rows_of(2, "H")))
     left, right = sides(ink, cells)
     assert right.any() and not left.any()
+
+
+def margins(tex):
+    """(left, right) pixels of blank from the picture's edge to the first inked column."""
+    a = rgba(render_formula(tex))[:, :, 3]
+    cols = np.nonzero(a.any(axis=0))[0]
+    return int(cols[0]), int(a.shape[1] - 1 - cols[-1])
+
+
+@pytest.mark.parametrize("n", [1, 2, 4, 8])
+@pytest.mark.parametrize("left,right", DECK_DELIMITERS)
+def test_a_deck_form_has_no_wide_margin(left, right, n):
+    assert max(margins(deck(left, right, " \\\\ ".join([UPRIGHT] * n)))) <= 0.04 * F.DPI + 2
+
+
+@pytest.mark.parametrize("n", [1, 2, 4, 8])
+@pytest.mark.parametrize("kind", [k for k in KINDS if k not in PLAIN])
+def test_a_named_matrix_has_no_wide_margin(kind, n):
+    for tex in (env(kind, " \\\\ ".join([UPRIGHT] * n)), env(kind, " \\\\ ".join(["1 & 2"] * n))):
+        assert max(margins(tex)) <= 0.04 * F.DPI + 2
+
+
+@pytest.mark.parametrize("kind", [k for k in KINDS if k not in PLAIN])
+def test_a_prefix_and_suffix_are_not_cut_off_the_sides(kind):
+    tex = env(kind, rows_of(8, "H"), prefix="f =", suffix="g")
+    assert max(margins(tex)) <= 0.04 * F.DPI + 4  # a letter's own side bearing comes on top of the padding
+    _, _, cells, _ = drawn(tex)
+    assert {p.role for p, _ in cells} == {"prefix", "suffix", "cell"}
 
 
 def test_a_cell_has_the_colour_and_size_of_a_one_line_formula():
