@@ -105,12 +105,12 @@ class Graph:
         self.derived, self.order, self.results = derived, order, []
 
     def execute_query(self, query, params=None):
-        if "content_markdown" in query:
-            self.results.append(params)
-            return []
         if "DERIVED_FROM" in query:
             return [{"slide_ids": self.derived, "source_order": self.order, "rationale": "", "title": "T",
                      "target_layout": "documentary", "key_concepts": []}]
+        if "content_markdown" in query:
+            self.results.append(params)
+            return [{"id": "n1"}]
         if "RETURN s.id as id" in query:  # rows come back in yet another order
             return [{"id": i, "elements": None, "text": f"text {i}", "course_id": None}
                     for i in sorted(params["slide_ids"], reverse=True)]
@@ -123,7 +123,8 @@ class Synth:
 
     def __call__(self, slides, instruction, **kwargs):
         self.sent = [s["id"] for s in slides]
-        return {"markdown": "out", "assets": [], "callouts": []}
+        return {"slides": [{"title": "T", "slide_type": "documentary", "content_markdown": "out",
+                            "source_slide_ids": [], "asset_id": None}], "callouts": [], "dropped": {}}
 
 
 def test_synthesis_is_sent_the_first_slides_in_the_persons_order(monkeypatch):
@@ -134,7 +135,7 @@ def test_synthesis_is_sent_the_first_slides_in_the_persons_order(monkeypatch):
     svc.synthesizer = Synth()
     svc.synthesize_node("n1", "go")
     assert svc.synthesizer.sent == ["e", "c", "a"]
-    assert svc.neo4j_client.results == [{"id": "n1", "content": "out", "sent": 3, "left_out": 2}]
+    assert [(r["content"], r["sent"], r["left_out"]) for r in svc.neo4j_client.results] == [("out", 3, 2)]
 
 
 def test_the_tree_lists_sources_in_the_order_synthesis_is_sent_them(monkeypatch):
@@ -163,3 +164,29 @@ def test_the_tree_lists_sources_in_the_order_synthesis_is_sent_them(monkeypatch)
         main.app.dependency_overrides.pop(get_current_user, None)
     assert nodes[0]["source_refs"] == ["c", "a", "b"]
     assert (nodes[0]["slides_synthesized"], nodes[0]["slides_left_out"]) == (2, 1)
+
+
+def test_the_tree_gives_each_section_the_synthesis_cap_in_force(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from src.auth.security import User, get_current_user
+    from src.workbench import main
+    row = {"id": "n1", "title": "S", "status": "draft", "content": None, "rationale": "", "order": 0,
+           "is_unassigned": False, "is_placeholder": False, "section_type": "technical",
+           "target_layout": "documentary", "level": 0, "also_relevant_ids": [], "parent_id": "p",
+           "source_refs": ["a"], "source_order": None, "suggested_source_ids": [], "suggested_order": None}
+
+    def execute_query(query, params=None):
+        if "RETURN p.id as id, p.title" in query:
+            return []
+        return [row]
+
+    monkeypatch.setattr(main.neo4j_client, "execute_query", execute_query, raising=False)
+    monkeypatch.setattr(main, "_require_readable", lambda *a, **k: None)
+    main.app.dependency_overrides[get_current_user] = lambda: User(id="u1", email="u1@example.com")
+    try:
+        assert TestClient(main.app).get("/draft/structure/p").json()[0]["synthesis_slide_cap"] == SYNTHESIS_SLIDE_CAP
+        monkeypatch.setenv("WB_SYNTHESIS_SLIDE_CAP", "5")
+        assert TestClient(main.app).get("/draft/structure/p").json()[0]["synthesis_slide_cap"] == 5
+    finally:
+        main.app.dependency_overrides.pop(get_current_user, None)

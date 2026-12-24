@@ -9,10 +9,10 @@ import type { SectionConcepts, TargetDraftNode } from '../api';
 import { placeholderFromUrl } from '../assetPlaceholders';
 import { goToSection } from '../sectionNav';
 import { useAppStore } from '../store';
-import { MarkdownEditor } from './MarkdownEditor';
 import { AssetDrawer } from './AssetDrawer';
-import { LayoutProvider } from './LayoutContext';
-import type { LayoutArchetype } from './LayoutContext';
+import { SlideCards, plansOf } from './SlideCards';
+import { setContent } from '../slidePlans';
+import type { SlideType } from '../api';
 
 
 // Reuse the SortableThumbnail from previous implementation (will need to export/move it or redefine)
@@ -151,6 +151,8 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
     });
 
     const [instruction, setInstruction] = useState("");
+    // The card the person last worked in; an image from the drawer goes to it.
+    const focusedPlan = useRef<string | null>(null);
     const [synthesizing, setSynthesizing] = useState(false);
     const [synthError, setSynthError] = useState<string | null>(null);
     // One synthesis wait at a time; a new run or unmounting ends the old one's polling.
@@ -265,7 +267,14 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
         }
     };
 
+    // What synthesis aims for when no target is set: one slide per source slide, up to the synthesis cap (ruled 2026-12-19).
+    const cap = node.synthesis_slide_cap ?? null;
+    const capped = cap != null && items.length > cap;
+    const defaultTarget = capped ? cap : items.length;
+
     const handleSynthesize = async () => {
+        if (node.content_markdown && plansOf(node).some(p => p.origin === 'edited')
+            && !window.confirm("Re-synthesising replaces this section's slides, including your edits. Continue?")) return;
         const run = ++synthRun.current;
         setSynthesizing(true);
         setSynthError(null);
@@ -434,6 +443,8 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
                         <div className="relative group/layout">
                             <select
                                 className="appearance-none bg-slate-100 hover:bg-slate-200 text-[10px] font-medium text-slate-600 px-2 py-1 pr-6 rounded cursor-pointer border-transparent focus:border-brand-teal outline-none transition-colors"
+                                title="Default type"
+                                aria-label="Default type"
                                 value={node.target_layout || 'documentary'}
                                 onChange={async (e) => {
                                     try {
@@ -825,7 +836,7 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
                                 </div>
 
                                 {/* Output Preview/Editor (if exists) */}
-                                {node.content_markdown ? (
+                                {node.content_markdown || node.slide_plans?.stored ? (
                                     <div className="mb-4 overflow-hidden">
                                         <div className="flex items-center justify-between mb-2">
                                             <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
@@ -852,19 +863,12 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
                                             </button>
                                         </div>
 
-                                        <LayoutProvider initialLayout={(node.target_layout as LayoutArchetype) || 'documentary'}>
-                                            <MarkdownEditor
-                                                content={node.content_markdown}
-                                                onSave={(markdown) => {
-                                                    // Use the store's debounced action
-                                                    useAppStore.getState().updateNodeContent(node.id, markdown);
-                                                }}
-                                                onJsonChange={(json) => {
-                                                    // Store Tiptap JSON for spatial preview (preserves layoutRole)
-                                                    useAppStore.getState().updateNodeContentJson(node.id, json);
-                                                }}
-                                            />
-                                        </LayoutProvider>
+                                        <SlideCards
+                                            node={node}
+                                            sectionSlides={items}
+                                            defaultType={((node.target_layout as SlideType) || 'documentary')}
+                                            onFocusPlan={(id) => { focusedPlan.current = id; }}
+                                        />
 
                                         <div className="text-[10px] text-slate-500 mt-2 flex items-center gap-1">
                                             <Sparkles size={10} className="text-brand-teal" />
@@ -879,9 +883,14 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
                                                 // editor shows it through assetSrc), never a short-lived signed link.
                                                 const image = placeholderFromUrl(url) ?? `![${filename}](${assetSrc(url)})`;
                                                 const imageMarkdown = `\n\n${image}\n\n`;
-                                                const currentContent = node.content_markdown || '';
-                                                const newContent = currentContent + imageMarkdown;
-                                                useAppStore.getState().updateNodeContent(node.id, newContent);
+                                                // Into the card the person last worked in, or the last card.
+                                                const fresh = useAppStore.getState().structure.find(n => n.id === node.id) ?? node;
+                                                const plans = plansOf(fresh);
+                                                if (plans.length === 0) return;
+                                                const found = plans.findIndex(p => p.id === focusedPlan.current);
+                                                const i = found >= 0 ? found : plans.length - 1;
+                                                useAppStore.getState().updateNodePlans(
+                                                    node.id, setContent(plans, i, plans[i].content_markdown + imageMarkdown));
                                             }}
                                         />
                                     </div>
@@ -899,7 +908,42 @@ export const SynthBlock: React.FC<SynthBlockProps> = ({ node, concepts, sections
                                             onChange={(e) => setInstruction(e.target.value)}
                                         />
                                     </div>
-                                    <div className="flex justify-end">
+                                    <div className="flex justify-end items-center gap-2">
+                                        <label className="flex items-center gap-1 text-[10px] text-slate-500" title="How many slides synthesis aims for">
+                                            Slides:
+                                            <input
+                                                type="number"
+                                                data-testid="slide-target"
+                                                aria-label="Slides"
+                                                min={1}
+                                                max={64}
+                                                className="w-12 text-xs border border-slate-200 rounded px-1 py-0.5 bg-white"
+                                                value={node.slide_target ?? defaultTarget}
+                                                onChange={(e) => {
+                                                    const n = Math.round(Number(e.target.value));
+                                                    if (!Number.isFinite(n) || e.target.value === '') return;
+                                                    useAppStore.getState().setSlideTarget(node.id, Math.min(64, Math.max(1, n)));
+                                                }}
+                                            />
+                                        </label>
+                                        {capped && (
+                                            <span
+                                                data-testid="slide-target-cap"
+                                                className="text-[10px] text-slate-400"
+                                                title={`One synthesis call is sent at most ${cap} of this section's ${items.length} source slides`}
+                                            >
+                                                cap {cap}
+                                            </span>
+                                        )}
+                                        {node.slide_target != null && (
+                                            <button
+                                                type="button"
+                                                className="text-[10px] text-brand-teal hover:underline"
+                                                onClick={() => useAppStore.getState().setSlideTarget(node.id, null)}
+                                            >
+                                                reset
+                                            </button>
+                                        )}
                                         <button
                                             onClick={handleSynthesize}
                                             disabled={synthesizing || items.length === 0}

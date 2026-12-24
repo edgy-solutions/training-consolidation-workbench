@@ -59,6 +59,7 @@ class TargetDraftNode(BaseModel):
     unplaced: List[UnplacedSlide] = []  # unassigned section only: a suggested home and reason per slide still on it
     dismissed: List[DismissedSlide] = []  # unassigned section only: slides dismissed from it, newest first
     split_candidate: bool = False  # more slides than one synthesis call is sent (WB_SYNTHESIS_SLIDE_CAP)
+    synthesis_slide_cap: Optional[int] = None  # the most source slides one synthesis call is sent
     
     # Layout Control
     target_layout: str = "documentary"  # Default layout
@@ -70,7 +71,7 @@ class TargetDraftNode(BaseModel):
 
     # Slide plans: the slides the section is paginated into (workbench.slide_plans.plans_view)
     slide_plans: Optional[Dict[str, Any]] = None
-    slide_target: Optional[int] = None  # null = one output slide per source slide sent
+    slide_target: Optional[int] = None  # null = one output slide per source slide, up to synthesis_slide_cap
 
 
 class SynthesisRequest(BaseModel):
