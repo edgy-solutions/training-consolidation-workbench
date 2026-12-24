@@ -2,10 +2,12 @@
 
 The rules come from doc-tools d59645cbd1b20b16644166e5f0871a09ccb91c16, package `doctools_review_ledger` (`validate`,
 `writer.LedgerWriter.record`, `ReviewLedger.for_document`; contract: playbook-structure.md section 13). Both ledgers run every test: the
-workbench's fake, and the real one (a dev-only pin; the real param skips if the package is absent). A ledger is built by a factory taking
+workbench's fake, and the real one (a dev-only pin). On Python 3.12 and later a missing package fails the real param; below 3.12, where the
+package cannot install, it skips. A ledger is built by a factory taking
 `tmp_path` and returns an object with `record(**kw)` and `for_document(doc_id)`.
 The screen's own rules are NOT here: see test_extraction_review_ledger.py.
 """
+import sys
 from datetime import datetime, timezone
 
 import pytest
@@ -48,8 +50,9 @@ def _fake(tmp_path):
 
 
 def _real(tmp_path):
-    pytest.importorskip("doctools_review_ledger")
-    return RealLedger(tmp_path)
+    if sys.version_info < (3, 12):
+        pytest.skip("doctools_review_ledger needs Python 3.12")
+    return RealLedger(tmp_path)     # on 3.12+ a missing package is an ImportError, not a skip
 
 
 LEDGER_FACTORIES = [_fake, _real]
@@ -223,5 +226,17 @@ def test_for_document_refuses_another_documents_entry(ledger):
         from doctools_review_ledger import piece_prefix
         key = piece_prefix(DOC, e.piece_id, H) + "000001.json"      # the other document's entry, filed under this one
         ledger.store.put_new(key, e.to_json())
+    with pytest.raises(LedgerError, match="not at the key its content names"):
+        ledger.for_document(DOC)
+
+
+@pytest.mark.parametrize("piece_id, seq", [("repo/doc.md#p2", 1), (PID, 2)], ids=["wrong-piece", "wrong-seq"])
+def test_for_document_refuses_an_entry_filed_under_another_key_of_the_same_document(ledger, piece_id, seq):
+    e = rec(ledger)                                                 # names (DOC, PID, H, 1)
+    if isinstance(ledger, FakeLedger):
+        ledger._entries[(DOC, piece_id, H, seq)] = e
+    else:
+        from doctools_review_ledger import piece_prefix
+        ledger.store.put_new(piece_prefix(DOC, piece_id, H) + f"{seq:06d}.json", e.to_json())
     with pytest.raises(LedgerError, match="not at the key its content names"):
         ledger.for_document(DOC)
