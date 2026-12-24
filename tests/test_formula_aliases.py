@@ -75,8 +75,22 @@ def test_still_refused_with_the_existing_messages(tex, says):
     (r"\alpha\label{a}b", r"\alpha b"),
     (r"\cdot\tag{1}s", r"\cdot s \quad(1)"),
     (r"\alpha\displaystyle b", r"\alpha b"),
+    (r"\alpha\label{a}\color{red}b", r"\alpha b"),
 ])
 def test_a_removed_command_never_joins_letters(alias, canonical):
+    assert render_formula(alias) == render_formula(canonical)
+
+
+@pytest.mark.parametrize("alias,canonical", [
+    (r"x^\color{red}{10}", r"x^{10}"),
+    (r"x_\color{red}{ij}", r"x_{ij}"),
+    (r"x^\label{a}{10}", r"x^{10}"),
+    (r"x^\displaystyle{10}", r"x^{10}"),
+    (r"\text{\color{red}abc}", r"\text{abc}"),
+    (r"\text{a\alpha\color{red}(b)}", r"\text{a\alpha(b)}"),
+])
+def test_a_removed_command_leaves_no_space_where_one_would_show(alias, canonical):
+    """mathtext does not carry ^ or _ across a space, and \\text draws one."""
     assert render_formula(alias) == render_formula(canonical)
 
 

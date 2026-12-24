@@ -96,6 +96,16 @@ def _group(s: str, i: int):
     return None
 
 
+_ENDS_IN_COMMAND = re.compile(r"\\[A-Za-z]+$")
+
+
+def _gap(out: list, tex: str, pos: int) -> str:
+    """A space where a command was removed, only when without it a command and a letter would join into another word.
+
+    Anywhere else a space would cost something: mathtext does not carry ^ or _ across one, and \\text draws it."""
+    return " " if tex[pos:pos + 1].isalpha() and _ENDS_IN_COMMAND.search("".join(out)) else ""
+
+
 def _rewrite(tex: str) -> str:
     """Rewrite the simple LaTeX spellings mathtext lacks into ones it draws; anything unclear is left for mathtext to report."""
     out, tags, pos = [], [], 0
@@ -112,14 +122,14 @@ def _rewrite(tex: str) -> str:
         if word in _RENAME:
             out.append("\\" + _RENAME[word])
         elif word in _DROP:
-            out.append(" ")  # a space, so the neighbours never join into another word
+            pass  # what follows a dropped word is never a letter, so nothing can join
         elif word in ("label", "color") and first:
-            out.append(" ")
             pos = first[1]
+            out.append(_gap(out, tex, pos))
         elif word == "tag" and first:
-            out.append(" ")
             tags.append(_rewrite(first[0]))
             pos = first[1]
+            out.append(_gap(out, tex, pos))
         elif word == "textcolor" and second:
             out.append("{" + _rewrite(second[0]) + "}")  # braces keep a script's argument whole
             pos = second[1]
