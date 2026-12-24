@@ -233,6 +233,9 @@ def test_the_pair_limit_is_four():
     (r"x \begin{aligned} a \end{aligned} \\ y", "One line only"),
     (r"x \begin{aligned} a \end{aligned} & y", "An & belongs inside"),
     (r"x & y \begin{aligned} a \end{aligned}", "An & belongs inside"),
+    (r"\left( \begin{aligned} a \end{aligned} \right)", "can't reach around an environment"),
+    (r"\left( \begin{aligned} a \end{aligned}", "can't reach around an environment"),
+    (r"\begin{aligned} a \end{aligned} \right)", "can't reach around an environment"),
     ("a\nb", "One line only"),
     ("x\n\\begin{aligned} a \\end{aligned}", "One line only"),
     ("\\begin{aligned} a \\end{aligned}\ny", "One line only"),
@@ -287,3 +290,34 @@ def test_an_empty_cell_draws_nothing_and_has_no_width():
     empty = size(render_formula(r"\begin{aligned} &= b \end{aligned}"))[0]
     filled = size(render_formula(r"\begin{aligned} \phantom{x} &= b \end{aligned}"))[0]
     assert empty < filled
+
+
+@pytest.mark.parametrize("kind", ["aligned", "cases"])
+@pytest.mark.parametrize("brk", [r"\\*", r"\\[4pt]", r"\\*[2ex]", r"\\ ", r"\\[-1.5em]"])
+def test_a_row_break_with_a_star_or_a_dimension_is_a_plain_row_break(kind, brk):
+    plain = f"\\begin{{{kind}}} a &= b \\\\ c &= d \\end{{{kind}}}"
+    typed = f"\\begin{{{kind}}} a &= b {brk} c &= d \\end{{{kind}}}"
+    assert F._split_environment(typed)[2] == F._split_environment(plain)[2]
+    assert render_formula(typed) == render_formula(plain)
+
+
+def test_a_bracket_after_a_space_stays_in_the_next_row():
+    rows = F._split_environment(r"\begin{aligned} a &= b \\ [a,b] &= c \end{aligned}")[2]
+    assert rows == [["a", "= b"], ["[a,b]", "= c"]]
+    assert F._split_environment(r"\begin{aligned} a &= b \\[4pt] c &= d \end{aligned}")[2] == [["a", "= b"], ["c", "= d"]]
+
+
+@pytest.mark.parametrize("last", [r"\\[4pt]", r"\\*", r"\\*[1em]"])
+def test_a_trailing_row_break_with_an_option_is_not_a_row(last):
+    rows = F._split_environment(r"\begin{aligned} a &= b " + last + r" \end{aligned}")[2]
+    assert rows == [["a", "= b"]]
+
+
+def test_a_left_without_its_right_never_echoes_the_formula():
+    with pytest.raises(FormulaError) as e:
+        render_formula(r"\left( \begin{aligned} secretvar \end{aligned} \right)")
+    assert "secretvar" not in str(e.value) and "Expected" not in str(e.value)
+
+
+def test_brackets_inside_the_cells_or_balanced_outside_draw():
+    render_formula(r"\left( x \right) \begin{aligned} \left( a \right) &= b \end{aligned}")

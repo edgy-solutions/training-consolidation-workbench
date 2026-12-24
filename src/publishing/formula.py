@@ -18,7 +18,7 @@ where mathtext draws them (_tighten).
 
 Two environments are laid out here, not by mathtext (which has none): a formula is
 [prefix] \\begin{E} body \\end{E} [suffix] with E = aligned or cases, exactly one environment. Rows split on
-\\\\ (a trailing one is ignored), cells on &; newlines and runs of spaces in the body are spaces; a [t], [b] or
+\\\\, \\\\* or \\\\[dim] (the dimension is ignored; a trailing one is ignored too), cells on &; newlines and runs of spaces in the body are spaces; a [t], [b] or
 [c] after \\begin{aligned} is accepted and ignored. Every cell is drawn by mathtext on its own, at computed
 positions (_layout): aligned pairs its columns right, left, right, left... on one alignment point per pair,
 2 em between pairs; cases is two left-aligned columns 1 em apart behind a left brace. Rows are at least
@@ -90,7 +90,7 @@ def _message(e: Exception) -> str:
     last = re.sub(r"^\w*(Exception|Error): ", "", last)
     hint = ""
     if "\\begin" in last or "\\boxed" in last:
-        hint = " The formula renderer has no environments (aligned, matrix) or \\boxed."
+        hint = " The formula renderer has no \\boxed, and lays out only the aligned and cases environments."
     return f"Can't draw this formula: {last}.{hint}"
 
 
@@ -215,6 +215,10 @@ MIN_PITCH = 1.2  # row baseline to row baseline, em
 ROW_PAD = 0.25  # least space between one row's depth and the next row's height, em
 EM = float(FONT_SIZE)  # points
 _ENV_TAG = re.compile(r"\\(begin|end)\s*\{([^}]*)\}")
+_LEFT = re.compile(r"\\left(?![A-Za-z])")
+_RIGHT = re.compile(r"\\right(?![A-Za-z])")
+# \\, \\*, \\[dim] and \\*[dim] break a row; the star and the option must follow the \\ at once (\\ [a,b] keeps its bracket)
+_ROW_BREAK = re.compile(r"\\\\\*?(?:\[[^\]]*\])?")
 _OPTION = re.compile(r"^\s*\[[tbc]\]")
 
 
@@ -301,6 +305,9 @@ def _split_environment(tex):
                            + (f", not {kind}." if re.fullmatch(r"\w{1,20}\*?", kind) else "."))
     begin, end = list(_ENV_TAG.finditer(tex))
     prefix, body, suffix = tex[:begin.start()], tex[begin.end():end.start()], tex[end.end():]
+    if len(_LEFT.findall(prefix)) > len(_RIGHT.findall(prefix)) or len(_RIGHT.findall(suffix)) > len(_LEFT.findall(suffix)):
+        raise FormulaError("A \\left ... \\right pair can't reach around an environment; "
+                           "put the brackets inside the cells, or leave them out.")
     for outside in (prefix, suffix):
         if "\n" in outside or "\\\\" in outside:
             raise FormulaError(ONE_LINE)
@@ -309,7 +316,7 @@ def _split_environment(tex):
     if kind == "aligned":
         body = _OPTION.sub("", body, count=1)
     body = re.sub(r"\s+", " ", body).strip()
-    rows = [[c.strip() for c in _AMPERSAND.split(r)] for r in body.split("\\\\")]
+    rows = [[c.strip() for c in _AMPERSAND.split(r)] for r in _ROW_BREAK.split(body)]
     if len(rows) > 1 and rows[-1] == [""]:
         rows.pop()  # a trailing \\ before \end is not a row
     if rows == [[""]]:
