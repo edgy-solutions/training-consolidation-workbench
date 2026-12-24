@@ -151,7 +151,7 @@ def _rewrite(tex: str) -> str:
 
 
 _SCRIPT_SPACE = re.compile(r"(?<!\\)([\^_])\s+")  # a ^ or _ that is not escaped, and the spaces after it
-_TEXT = re.compile(r"\\text")  # \textrm and the like never match: _group needs a brace right after the name
+_TEXT = re.compile(r"\\text")  # \textrm and the like never match: _group needs a brace after the name (spaces allowed), not more letters
 
 
 def _tighten(tex: str) -> str:
