@@ -54,7 +54,7 @@ most 500 characters.
 
 ## Not built
 
-- The real ledger store (the fake is in memory). The real ledger joins the shared test set (`tests/test_review_ledger_contract.py`) when 7f's
-  ledger package is pinned.
+- The real ledger store (the fake is in memory). The real ledger now runs the shared test set (`tests/test_review_ledger_contract.py`, pinned at
+  d59645c, dev dependency only); the app still uses only the fake.
 - A real piece source (model extraction output); `model` and `prompt_version` read "not recorded" until one exists.
 - Chart values.

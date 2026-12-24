@@ -1,6 +1,6 @@
 """The fake review ledger, and the workbench's own reviewer rules.
 
-`FakeLedger` mirrors doc-tools' review ledger (`doc_tools.review_ledger`: `validate`, `LedgerWriter.record`, `ReviewLedger.for_document`,
+`FakeLedger` mirrors doc-tools' review ledger (`doctools_review_ledger`, pinned at d59645c: `validate`, `LedgerWriter.record`, `ReviewLedger.for_document`,
 schema `review-ledger-entry/2`) in memory: it enforces the ledger's rules and nothing else. The screen's own rules live in ONE place,
 `record_verdict` (ruling 5). Append-only: there is no method that changes or removes an entry."""
 from __future__ import annotations
@@ -143,13 +143,14 @@ class FakeLedger:
         return h[-1] if h else None
 
     def for_document(self, doc_id: str) -> DocumentReview:
-        """Every entry for one document. Raises on an entry for another document and on a gap in a piece's sequence."""
+        """Every entry for one document. Raises on an entry not at the key its content names (e.g. another document's) and on a gap in a piece's sequence."""
         with self._lock:
-            entries = [e for k, e in self._entries.items() if k[0] == doc_id]
+            keyed = [(k, e) for k, e in self._entries.items() if k[0] == doc_id]
+        entries = [e for _, e in keyed]
         seqs: dict = {}
-        for e in entries:
-            if e.doc_id != doc_id:
-                raise LedgerError("an entry names another document")
+        for k, e in keyed:
+            if k != (e.doc_id, e.piece_id, e.text_sha256, e.seq):    # the real reader's key check (its "another document" backstop is dead code)
+                raise LedgerError("entry is not at the key its content names")
             seqs.setdefault((e.piece_id, e.text_sha256), []).append(e.seq)
         for s in seqs.values():
             if sorted(s) != list(range(1, len(s) + 1)):

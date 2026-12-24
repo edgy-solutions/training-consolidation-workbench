@@ -1,8 +1,9 @@
 """The shared review-ledger test set: what any ledger must do.
 
-The rules come from doc-tools 525e56569572f362d6781a6351d86b9fa0f6b37f: `review_ledger.validate`, `writer.LedgerWriter.record` and
-`ReviewLedger.for_document` (contract: playbook-structure.md section 13). Today the only ledger under test is the workbench's fake;
-the real one joins by adding a factory to LEDGER_FACTORIES (each returns an object with `record(**kw)` and `for_document(doc_id)`).
+The rules come from doc-tools d59645cbd1b20b16644166e5f0871a09ccb91c16, package `doctools_review_ledger` (`validate`,
+`writer.LedgerWriter.record`, `ReviewLedger.for_document`; contract: playbook-structure.md section 13). Both ledgers run every test: the
+workbench's fake, and the real one (a dev-only pin; the real param skips if the package is absent). A ledger is built by a factory taking
+`tmp_path` and returns an object with `record(**kw)` and `for_document(doc_id)`.
 The screen's own rules are NOT here: see test_extraction_review_ledger.py.
 """
 from datetime import datetime, timezone
@@ -15,12 +16,48 @@ H = "a" * 64
 DOC = "repo/doc.md"
 PID = "repo/doc.md#p1"
 
-LEDGER_FACTORIES = [lambda: FakeLedger(clock=lambda: datetime(2026, 12, 22, 9, 8, 7, tzinfo=timezone.utc))]
+CLOCK = lambda: datetime(2026, 12, 22, 9, 8, 7, tzinfo=timezone.utc)
 
 
-@pytest.fixture(params=LEDGER_FACTORIES, ids=["fake"])
-def ledger(request):
-    return request.param()
+class RealLedger:
+    """The real writer and reader over a directory store, with its errors translated to the workbench's."""
+
+    def __init__(self, tmp_path):
+        from doctools_review_ledger import ReviewLedger, open_read_store
+        from doctools_review_ledger.writer import LedgerWriter, open_store
+        self.store = open_store(str(tmp_path))
+        self._writer = LedgerWriter(self.store, clock=CLOCK)
+        self._reader = ReviewLedger(open_read_store(str(tmp_path)))
+
+    def _translated(self, fn, *a, **kw):
+        from doctools_review_ledger import LedgerError as RealError
+        try:
+            return fn(*a, **kw)
+        except RealError as e:
+            raise LedgerError(str(e)) from None
+
+    def record(self, **kw):
+        return self._translated(self._writer.record, **kw)
+
+    def for_document(self, doc_id):
+        return self._translated(self._reader.for_document, doc_id)
+
+
+def _fake(tmp_path):
+    return FakeLedger(clock=CLOCK)
+
+
+def _real(tmp_path):
+    pytest.importorskip("doctools_review_ledger")
+    return RealLedger(tmp_path)
+
+
+LEDGER_FACTORIES = [_fake, _real]
+
+
+@pytest.fixture(params=LEDGER_FACTORIES, ids=["fake", "real"])
+def ledger(request, tmp_path):
+    return request.param(tmp_path)
 
 
 def rec(led, **kw):
@@ -134,10 +171,11 @@ def test_a_refused_record_writes_nothing(ledger):
 
 
 def test_a_taken_seq_is_a_ledger_error(ledger):
-    if not isinstance(ledger, FakeLedger):
-        pytest.skip("a real store collides on its own; the fake is made to")
     rec(ledger)
-    ledger._history = lambda *a: []     # another writer took seq 1 since we looked
+    if isinstance(ledger, FakeLedger):
+        ledger._history = lambda *a: []     # another writer took seq 1 since we looked
+    else:
+        ledger.store.list = lambda prefix: []
     with pytest.raises(LedgerError, match="already exists"):
         rec(ledger, status="approved")
 
@@ -166,19 +204,24 @@ def test_status_of_an_unseen_piece_is_unreviewed(ledger):
 
 
 def test_for_document_refuses_a_seq_gap(ledger):
-    if not isinstance(ledger, FakeLedger):
-        pytest.skip("planting a gap is storage-specific")
-    rec(ledger)
+    e = rec(ledger)
     rec(ledger, status="approved")
-    del ledger._entries[(DOC, PID, H, 1)]
+    if isinstance(ledger, FakeLedger):
+        del ledger._entries[(DOC, PID, H, 1)]
+    else:
+        from doctools_review_ledger import entry_key
+        (ledger.store.root / entry_key(e)).unlink()
     with pytest.raises(LedgerError, match="gap"):
         ledger.for_document(DOC)
 
 
 def test_for_document_refuses_another_documents_entry(ledger):
-    if not isinstance(ledger, FakeLedger):
-        pytest.skip("planting an entry is storage-specific")
     e = rec(ledger, doc_id="repo/other.md", piece_id="repo/other.md#p1")
-    ledger._entries[(DOC, e.piece_id, H, 1)] = e
-    with pytest.raises(LedgerError, match="another document"):
+    if isinstance(ledger, FakeLedger):
+        ledger._entries[(DOC, e.piece_id, H, 1)] = e
+    else:
+        from doctools_review_ledger import piece_prefix
+        key = piece_prefix(DOC, e.piece_id, H) + "000001.json"      # the other document's entry, filed under this one
+        ledger.store.put_new(key, e.to_json())
+    with pytest.raises(LedgerError, match="not at the key its content names"):
         ledger.for_document(DOC)

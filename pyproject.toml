@@ -29,4 +29,5 @@ build-backend = "setuptools.build_meta"
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",
+    "doctools-review-ledger @ git+https://github.com/edgy-solutions/doc-tools@d59645cbd1b20b16644166e5f0871a09ccb91c16#subdirectory=packages/review-ledger ; python_version >= '3.12'",
 ]

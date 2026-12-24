@@ -896,6 +896,11 @@ wheels = [
 ]
 
 [[package]]
+name = "doctools-review-ledger"
+version = "0.1.0"
+source = { git = "https://github.com/edgy-solutions/doc-tools?subdirectory=packages%2Freview-ledger&rev=d59645cbd1b20b16644166e5f0871a09ccb91c16#d59645cbd1b20b16644166e5f0871a09ccb91c16" }
+
+[[package]]
 name = "dspy"
 version = "3.0.4"
 source = { registry = "https://pypi.org/simple" }
@@ -3852,6 +3857,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "doctools-review-ledger", marker = "python_full_version >= '3.12'" },
     { name = "pytest" },
 ]
 
@@ -3875,7 +3881,10 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=9.1.1" }]
+dev = [
+    { name = "doctools-review-ledger", marker = "python_full_version >= '3.12'", git = "https://github.com/edgy-solutions/doc-tools?subdirectory=packages%2Freview-ledger&rev=d59645cbd1b20b16644166e5f0871a09ccb91c16" },
+    { name = "pytest", specifier = ">=9.1.1" },
+]
 
 [[package]]
 name = "typing-extensions"
