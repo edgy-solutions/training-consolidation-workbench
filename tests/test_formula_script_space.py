@@ -14,6 +14,9 @@ from src.publishing.formula import _tighten, render_formula
     (r"\mathrm{x^ 2}", r"\mathrm{x^2}"),
     (r"x^ \text{max}", r"x^\text{max}"),
     (r"\text{a} x^ 2", r"\text{a} x^2"),
+    # A dropped command can leave a space behind a script sign, so _tighten must run after _rewrite.
+    (r"x^\color{red} {10}", r"x^{10}"),
+    (r"x_\displaystyle {ij}", r"x_{ij}"),
 ])
 def test_a_space_after_a_script_sign_keeps_the_script(typed, plain):
     assert render_formula(typed) == render_formula(plain)
