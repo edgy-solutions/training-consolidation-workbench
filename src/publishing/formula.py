@@ -16,12 +16,22 @@ l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
 Spaces after ^ and _ are dropped, as TeX drops them (x^ {10} is x^{10}), except inside a \\text body,
 where mathtext draws them (_tighten).
 
-Still refused, with the parser's message: environments (aligned, cases, matrix...), \\\\, \\boxed,
-\\underbrace/\\overbrace, \\SI and \\ce.
+Two environments are laid out here, not by mathtext (which has none): a formula is
+[prefix] \\begin{E} body \\end{E} [suffix] with E = aligned or cases, exactly one environment. Rows split on
+\\\\ (a trailing one is ignored), cells on &; newlines and runs of spaces in the body are spaces; a [t], [b] or
+[c] after \\begin{aligned} is accepted and ignored. Every cell is drawn by mathtext on its own, at computed
+positions (_layout): aligned pairs its columns right, left, right, left... on one alignment point per pair,
+2 em between pairs; cases is two left-aligned columns 1 em apart behind a left brace. Rows are at least
+1.2 em apart. The block is centred on the math axis of the prefix. Limits: MAX_ROWS rows, MAX_PAIRS aligned
+pairs (8 columns), and as many cases rows as the brace construction reaches (_brace).
+
+Still refused, with the parser's message: other environments (matrix...), \\\\ or & outside an environment,
+a second or nested environment, \\boxed, \\underbrace/\\overbrace, \\SI and \\ce.
 """
 import io
 import re
 from functools import lru_cache
+from typing import NamedTuple
 from urllib.parse import parse_qs, quote, urlparse
 
 import matplotlib
@@ -41,6 +51,16 @@ class FormulaError(ValueError):
     """The expression can't be rendered; str(e) is a message for the person who typed it."""
 
 
+ONE_LINE = "One line only: insert each line of a multi-line formula as its own formula."
+STRAY_AMPERSAND = "An & belongs inside an aligned or cases environment; there is none here."
+_AMPERSAND = re.compile(r"(?<!\\)&")  # \& is a printed ampersand
+_ENV_WORD = re.compile(r"\\(?:begin|end)(?![A-Za-z])")
+
+
+def _is_environment(tex: str) -> bool:
+    return bool(_ENV_WORD.search(tex))
+
+
 def _clean(tex: str) -> str:
     tex = (tex or "").strip()
     # People paste "$...$", "$$...$$", "\(...\)" or "\[...\]"; mathtext wants the bare expression.
@@ -52,8 +72,11 @@ def _clean(tex: str) -> str:
         raise FormulaError("Type a formula first.")
     if len(tex) > MAX_TEX:
         raise FormulaError(f"That formula is {len(tex)} characters; the limit is {MAX_TEX}.")
-    if "\n" in tex or "\\\\" in tex:
-        raise FormulaError("One line only: insert each line of a multi-line formula as its own formula.")
+    if not _is_environment(tex):
+        if "\n" in tex or "\\\\" in tex:
+            raise FormulaError(ONE_LINE)
+        if _AMPERSAND.search(tex):
+            raise FormulaError(STRAY_AMPERSAND)
     if "$" in tex:
         raise FormulaError("Leave out the $ signs inside the formula.")
     return tex
@@ -179,10 +202,228 @@ def _render(tex: str) -> bytes:
     return buf.getvalue()
 
 
+# ---- environments: aligned and cases, laid out here and drawn cell by cell -------------------------------------
+
+MAX_ROWS = 8
+MAX_PAIRS = 4
+AXIS = 0.25  # the math axis above the baseline, in em
+THIN = 0.17  # prefix/suffix to block, em
+PAIR_GAP = 2.0  # aligned: between right/left pairs, em
+CASES_GAP = 1.0  # cases: between the two columns, em
+BRACE_GAP = 0.2  # cases: brace to block, em
+MIN_PITCH = 1.2  # row baseline to row baseline, em
+ROW_PAD = 0.25  # least space between one row's depth and the next row's height, em
+EM = float(FONT_SIZE)  # points
+_ENV_TAG = re.compile(r"\\(begin|end)\s*\{([^}]*)\}")
+_OPTION = re.compile(r"^\s*\[[tbc]\]")
+
+
+class Placement(NamedTuple):
+    role: str  # "prefix", "suffix" or "cell"
+    row: int
+    col: int
+    x: float  # points, left edge of the piece
+    y: float  # points, baseline, up
+
+
+class Layout(NamedTuple):
+    pieces: tuple
+    brace: tuple  # (x, y_baseline) or None
+    centre: float  # y of the block's centre
+    rows: tuple  # baseline y of each row
+
+
+def _row_baselines(rows):
+    """Baseline y of each row, the first at 0 and going down; and the block's top and bottom (y)."""
+    heights = [max([c[1] for c in r] + [0.0]) for r in rows]
+    depths = [max([c[2] for c in r] + [0.0]) for r in rows]
+    ys = [0.0]
+    for i in range(1, len(rows)):
+        ys.append(ys[-1] - max(MIN_PITCH * EM, depths[i - 1] + heights[i] + ROW_PAD * EM))
+    return ys, ys[0] + heights[0], ys[-1] - depths[-1]
+
+
+def _layout(kind, rows, prefix, suffix, brace=None):
+    """Where every piece goes. rows is a list of rows of (width, height, depth) in points, one per cell (an empty
+    cell is (0, 0, 0)); prefix, suffix and brace are such triples or None. Returns a Layout: x, y per piece,
+    y up, the prefix's baseline at 0 and the block centred AXIS em above it."""
+    ys, top, bottom = _row_baselines(rows)
+    shift = AXIS * EM - (top + bottom) / 2  # moves the block's centre onto the axis
+    ys = [y + shift for y in ys]
+    cols = max(len(r) for r in rows)
+    pieces, x = [], 0.0
+    if prefix and prefix[0] > 0:
+        pieces.append(Placement("prefix", 0, 0, 0.0, 0.0))
+        x = prefix[0] + THIN * EM
+    brace_at = None
+    if kind == "cases":
+        if brace:
+            # the brace's box is centred on the block's centre
+            brace_at = (x, AXIS * EM - (brace[1] - brace[2]) / 2)
+            x += brace[0] + BRACE_GAP * EM
+        widths = [max([r[c][0] for r in rows if len(r) > c] + [0.0]) for c in range(cols)]
+        starts = [x]
+        for c in range(1, cols):
+            starts.append(starts[-1] + widths[c - 1] + CASES_GAP * EM)
+        for i, r in enumerate(rows):
+            for c, m in enumerate(r):
+                pieces.append(Placement("cell", i, c, starts[c], ys[i]))
+        end = starts[-1] + widths[-1]
+    else:
+        end = x
+        for k in range(0, cols, 2):
+            right = max([r[k][0] for r in rows if len(r) > k] + [0.0])
+            left = max([r[k + 1][0] for r in rows if len(r) > k + 1] + [0.0])
+            point = x + right  # the alignment point of this pair
+            for i, r in enumerate(rows):
+                if len(r) > k:
+                    pieces.append(Placement("cell", i, k, point - r[k][0], ys[i]))
+                if len(r) > k + 1:
+                    pieces.append(Placement("cell", i, k + 1, point, ys[i]))
+            end = point + left
+            x = end + PAIR_GAP * EM
+    if suffix and suffix[0] > 0:
+        pieces.append(Placement("suffix", 0, 0, end + THIN * EM, 0.0))
+    return Layout(tuple(pieces), brace_at, AXIS * EM, tuple(ys))
+
+
+def _split_environment(tex):
+    """(kind, prefix, rows of cell source, suffix) of a formula with one aligned or cases environment."""
+    found = _ENV_TAG.findall(tex)
+    begins = [n for w, n in found if w == "begin"]
+    if len(begins) > 1:
+        raise FormulaError("One environment per formula: a second or a nested \\begin isn't laid out.")
+    if len(found) != 2 or [w for w, _ in found] != ["begin", "end"] or found[0][1] != found[1][1]:
+        raise FormulaError("Every \\begin needs its own \\end, and the names must match.")
+    kind = found[0][1].strip()
+    if kind not in ("aligned", "cases"):
+        raise FormulaError("Can't draw this formula: only the aligned and cases environments are laid out"
+                           + (f", not {kind}." if re.fullmatch(r"\w{1,20}\*?", kind) else "."))
+    begin, end = list(_ENV_TAG.finditer(tex))
+    prefix, body, suffix = tex[:begin.start()], tex[begin.end():end.start()], tex[end.end():]
+    for outside in (prefix, suffix):
+        if "\n" in outside or "\\\\" in outside:
+            raise FormulaError(ONE_LINE)
+        if _AMPERSAND.search(outside):
+            raise FormulaError(STRAY_AMPERSAND)
+    if kind == "aligned":
+        body = _OPTION.sub("", body, count=1)
+    body = re.sub(r"\s+", " ", body).strip()
+    rows = [[c.strip() for c in _AMPERSAND.split(r)] for r in body.split("\\\\")]
+    if len(rows) > 1 and rows[-1] == [""]:
+        rows.pop()  # a trailing \\ before \end is not a row
+    if rows == [[""]]:
+        raise FormulaError(f"The {kind} environment is empty.")
+    if len(rows) > MAX_ROWS:
+        raise FormulaError(f"At most {MAX_ROWS} rows in an environment; this one has {len(rows)}.")
+    widest = max(len(r) for r in rows)
+    if kind == "aligned" and widest > 2 * MAX_PAIRS:
+        raise FormulaError(f"At most {MAX_PAIRS} aligned pairs (8 columns, separated by &); this has {widest}.")
+    if kind == "cases" and widest > 2:
+        raise FormulaError("A cases row has at most two cells: the value and its condition.")
+    return kind, prefix.strip(), rows, suffix.strip()
+
+
+
+@lru_cache(maxsize=512)
+def _measure(tex):
+    """(width, height above the baseline, depth) in points of one mathtext string; (0, 0, 0) when empty."""
+    if not tex:
+        return (0.0, 0.0, 0.0)
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.mathtext import MathTextParser
+
+    with rc_context({"mathtext.fontset": "cm"}):
+        w, h, d, _, _ = MathTextParser("path").parse(f"${tex}$", dpi=DPI, prop=FontProperties(size=FONT_SIZE))
+    k = 72.0 / DPI
+    return (w * k, (h - d) * k, d * k)
+
+
+# Invisible contents for the cases brace, found by search: \\left\\{ <contents> \\right. grows with what it holds, and
+# stacks of \\genfrac{}{}{0}{<style>}{\\phantom{..}}{\\phantom{..}} hold nothing but height. Consecutive entries are
+# at most 1.2 times apart from 0.9 em up (the first is the single \\phantom{x}); the tallest draws about 21 em.
+_BRACE_CONTENTS = (
+    '\\phantom{x}',
+    '\\genfrac{}{}{0}{1}{\\phantom{x}}{\\phantom{x}}',
+    '\\phantom{\\frac{a}{b}}',
+    '\\genfrac{}{}{0}{1}{\\phantom{x}}{\\phantom{\\frac{a}{b}}}',
+    '\\genfrac{}{}{0}{1}{\\phantom{x}}{\\genfrac{}{}{0}{1}{\\phantom{x}}{\\genfrac{}{}{0}{1}{\\phantom{x}}{\\phantom{\\frac{a}{b}}}}}',
+    '\\genfrac{}{}{0}{1}{\\phantom{\\frac{a}{b}}}{\\genfrac{}{}{0}{1}{\\phantom{x}}{\\phantom{\\frac{a}{b}}}}',
+    '\\genfrac{}{}{0}{1}{\\phantom{x}}{\\phantom{\\int}}',
+    '\\genfrac{}{}{0}{1}{\\phantom{\\frac{a}{b}}}{\\phantom{\\int}}',
+    '\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{\\frac{a}{b}}}{\\phantom{x}}}{\\phantom{x}}',
+    '\\genfrac{}{}{0}{1}{\\phantom{\\int}}{\\genfrac{}{}{0}{1}{\\genfrac{}{}{0}{1}{\\phantom{x}}{\\phantom{\\frac{a}{b}}}}{\\genfrac{}{}{0}{1}{\\phantom{x}}{\\phantom{\\int}}}}',
+    '\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{x}}{\\genfrac{}{}{0}{0}{\\phantom{x}}{\\phantom{x}}}}{\\phantom{\\frac{a}{b}}}',
+    '\\genfrac{}{}{0}{0}{\\phantom{x}}{\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{x}}{\\phantom{x}}}{\\genfrac{}{}{0}{0}{\\phantom{x}}{\\phantom{x}}}}',
+    '\\genfrac{}{}{0}{0}{\\phantom{\\frac{a}{b}}}{\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{\\frac{a}{b}}}{\\phantom{x}}}{\\genfrac{}{}{0}{0}{\\phantom{\\frac{a}{b}}}{\\phantom{x}}}}',
+    '\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{x}}{\\phantom{x}}}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\phantom{\\int}}}',
+    '\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\phantom{\\frac{a}{b}}}}{\\genfrac{}{}{0}{0}{\\phantom{x}}{\\phantom{x}}}}',
+    '\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{\\frac{a}{b}}}{\\phantom{x}}}{\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{\\frac{a}{b}}}{\\phantom{\\frac{a}{b}}}}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\phantom{\\int}}}}',
+    '\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{x}}{\\phantom{x}}}{\\genfrac{}{}{0}{0}{\\phantom{\\frac{a}{b}}}{\\phantom{x}}}}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\phantom{\\int}}}}',
+    '\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{x}}{\\phantom{x}}}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\phantom{\\int}}}}{\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{x}}{\\phantom{x}}}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\phantom{\\int}}}}',
+    '\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{x}}{\\phantom{\\int}}}{\\genfrac{}{}{0}{0}{\\phantom{x}}{\\phantom{\\int}}}}{\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\phantom{\\int}}}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\phantom{\\int}}}}',
+    '\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{\\frac{a}{b}}}{\\phantom{\\int}}}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\phantom{\\int}}}}{\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\phantom{\\int}}}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\phantom{\\int}}}}',
+    '\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\phantom{\\int}}}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\phantom{\\int}}}}{\\genfrac{}{}{0}{0}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\phantom{\\int}}}{\\genfrac{}{}{0}{0}{\\phantom{\\int}}{\\phantom{\\int}}}}',
+)
+
+
+@lru_cache(maxsize=1)
+def _brace_ladder():
+    """[(drawn height in points, tex, (width, height above baseline, depth))] of every brace, shortest first."""
+    out = []
+    for c in _BRACE_CONTENTS:
+        tex = r"\left\{ %s \right." % c
+        m = _measure(tex)
+        out.append((m[1] + m[2], tex, m))
+    return sorted(out)
+
+
+def _brace(height):
+    """(tex, metrics) of the shortest brace at least height points tall, or None when none reaches it."""
+    for total, tex, m in _brace_ladder():
+        if total >= height:
+            return tex, m
+    return None
+
+
+@lru_cache(maxsize=256)
+def _render_environment(tex: str) -> bytes:
+    kind, prefix, rows, suffix = _split_environment(tex)
+    fix = lambda s: _tighten(_rewrite(s)) if s else ""  # noqa: E731
+    cells = [[fix(c) for c in r] for r in rows]
+    prefix, suffix = fix(prefix), fix(suffix)
+    metrics = [[_measure(c) for c in r] for r in cells]
+    pm, sm = _measure(prefix), _measure(suffix)
+    brace = brace_tex = None
+    if kind == "cases":
+        _, top, bottom = _row_baselines(metrics)
+        picked = _brace(top - bottom)
+        if picked is None:
+            raise FormulaError("The cases brace can't reach this tall a block; use fewer or shorter rows.")
+        brace_tex, brace = picked
+    layout = _layout(kind, metrics, pm, sm, brace)
+    with rc_context({"mathtext.fontset": "cm"}):
+        fig = Figure()
+
+        def put(x, y, s):
+            if s:
+                fig.text(x / 72, y / 72, f"${s}$", fontsize=FONT_SIZE, color=COLOR, va="baseline",
+                         transform=fig.dpi_scale_trans)
+        for p in layout.pieces:
+            put(p.x, p.y, prefix if p.role == "prefix" else suffix if p.role == "suffix" else cells[p.row][p.col])
+        if layout.brace:
+            put(layout.brace[0], layout.brace[1], brace_tex)
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=DPI, transparent=True, bbox_inches="tight", pad_inches=0.04)
+    return buf.getvalue()
+
+
 def render_formula(tex: str) -> bytes:
     """PNG bytes (transparent background, dark text) for one LaTeX expression; FormulaError when it can't."""
     tex = _clean(tex)
     try:
+        if _is_environment(tex):
+            return _render_environment(tex)
         return _render(_tighten(_rewrite(tex)))
     except FormulaError:
         raise

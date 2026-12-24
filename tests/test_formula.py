@@ -43,7 +43,7 @@ def test_pasted_math_delimiters_are_dropped(wrapped):
 
 
 @pytest.mark.parametrize("tex,says", [
-    (r"\begin{aligned} a &= b \end{aligned}", "environments"),
+    (r"\begin{matrix} a & b \end{matrix}", "environments"),
     (r"\boxed{x}", r"\boxed"),
     (r"\frac{1}{2", "Expected"),
     (r"\foo{x}", r"Unknown symbol: \foo"),
@@ -92,7 +92,7 @@ def test_the_route_answers_a_png_or_a_message_without_a_token():
     ok = client.get(formula_link(r"F_n = \sqrt{K/M}"))
     assert ok.status_code == 200 and ok.headers["content-type"] == "image/png"
     assert ok.content.startswith(b"\x89PNG")
-    bad = client.get(formula_link(r"\begin{aligned} a \end{aligned}"))
+    bad = client.get(formula_link(r"\begin{matrix} a \end{matrix}"))
     assert bad.status_code == 422
     assert bad.json()["detail"].startswith("Can't draw this formula")
     assert client.get("/source/formula.png", params={"tex": "x" * 1001}).status_code == 422

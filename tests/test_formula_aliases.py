@@ -58,7 +58,7 @@ def test_route_and_export_draw_an_alias():
 
 
 @pytest.mark.parametrize("tex,says", [
-    (r"\begin{aligned} a &= b \end{aligned}", "environments"),
+    (r"\begin{matrix} a & b \end{matrix}", "environments"),
     (r"\boxed{x}", r"\boxed"),
     ("a \\\\ b", "One line only"),
 ])
