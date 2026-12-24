@@ -13,6 +13,8 @@ never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\st
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
 \\tag{n} -> a trailing \\quad(n). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
 l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
+Spaces after ^ and _ are dropped, as TeX drops them (x^ {10} is x^{10}), except inside a \\text body,
+where mathtext draws them (_tighten).
 
 Still refused, with the parser's message: environments (aligned, cases, matrix...), \\\\, \\boxed,
 \\underbrace/\\overbrace, \\SI and \\ce.
@@ -148,6 +150,25 @@ def _rewrite(tex: str) -> str:
     return result
 
 
+_SCRIPT_SPACE = re.compile(r"(?<!\\)([\^_])\s+")  # a ^ or _ that is not escaped, and the spaces after it
+_TEXT = re.compile(r"\\text")  # \textrm and the like never match: _group needs a brace after the name (spaces allowed), not more letters
+
+
+def _tighten(tex: str) -> str:
+    """Drop the spaces after ^ and _, as TeX does: mathtext would lose the script, so x^ {10} drew its 10 unraised.
+
+    A \\text body keeps its spaces, because mathtext draws them there."""
+    out, pos = [], 0
+    for m in _TEXT.finditer(tex):
+        group = _group(tex, m.end()) if m.start() >= pos else None
+        if group:
+            out.append(_SCRIPT_SPACE.sub(r"\1", tex[pos:m.start()]))
+            out.append(tex[m.start():group[1]])
+            pos = group[1]
+    out.append(_SCRIPT_SPACE.sub(r"\1", tex[pos:]))
+    return "".join(out)
+
+
 @lru_cache(maxsize=256)
 def _render(tex: str) -> bytes:
     with rc_context({"mathtext.fontset": "cm"}):
@@ -162,7 +183,7 @@ def render_formula(tex: str) -> bytes:
     """PNG bytes (transparent background, dark text) for one LaTeX expression; FormulaError when it can't."""
     tex = _clean(tex)
     try:
-        return _render(_rewrite(tex))
+        return _render(_tighten(_rewrite(tex)))
     except FormulaError:
         raise
     except Exception as e:  # mathtext raises ValueError/ParseFatalException with a parser message
