@@ -13,6 +13,7 @@ never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\st
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
 \\tag{n} -> a trailing \\quad(n). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
 l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
+\\mathop{X}\\limits, \\operatorname*{n} and \\int\\limits put scripts under and over (\\sum\\limits -> \\sum); bare \\mathop{X} -> {X}.
 Spaces after ^ and _ are dropped, as TeX drops them (x^ {10} is x^{10}), except inside a \\text body,
 where mathtext draws them (_tighten).
 
@@ -141,6 +142,73 @@ def _gap(out: list, tex: str, pos: int) -> str:
     return " " if tex[pos:pos + 1].isalpha() and _ENDS_IN_COMMAND.search("".join(out)) else ""
 
 
+# mathtext's own: it puts the scripts of these under and over without being asked
+_OVERUNDER = frozenset("sum prod coprod bigcap bigcup bigsqcup bigvee bigwedge bigodot bigotimes bigoplus biguplus "
+                       "lim liminf limsup sup max min".split())
+_LIMITS = re.compile(r" *\\limits(?![A-Za-z]) *")
+_SCRIPT_ARG = re.compile(r"\\[A-Za-z]+|[^ {}\\^_]")  # a script's argument without braces
+
+
+def _scripts(s: str, i: int):
+    """(sub or None, sup or None, index after) of at most one _ and one ^ from s[i]; None if one has no argument."""
+    found, end = {}, i
+    while True:
+        while s[i:i + 1] == " ":
+            i += 1
+        mark = s[i:i + 1]
+        if mark not in ("_", "^"):
+            return found.get("_"), found.get("^"), end
+        if mark in found:
+            raise FormulaError("A limit takes one _ and one ^ at most.")
+        i += 1
+        while s[i:i + 1] == " ":
+            i += 1
+        group = _group(s, i)
+        if group:
+            found[mark], end = group
+        else:
+            arg = _SCRIPT_ARG.match(s, i)
+            if not arg:
+                return None
+            found[mark], end = arg.group(0), arg.end()
+        i = end
+
+
+def _operator(word: str, tex: str, end: int):
+    """(replacement, index after) for the command word ending at tex[end] when it is a \\mathop, an \\operatorname*
+    or has \\limits after it; None when none of those applies or can be read."""
+    star = word == "operatorname" and tex[end:end + 1] == "*"
+    if word in ("mathop", "operatorname"):
+        group = _group(tex, end + star)
+        if not group:
+            return None
+        body, at = group
+        limits = _LIMITS.match(tex, at)
+        if not limits and not star:
+            return ("{%s}" % _rewrite(body), at) if word == "mathop" else None
+    else:
+        limits = _LIMITS.match(tex, end)
+        if not limits:
+            return None
+        if word in _OVERUNDER:  # mathtext needs no \\limits here, and reads the scripts itself
+            return "\\" + word + _gap(["\\" + word], tex, limits.end()), limits.end()
+    scripts = _scripts(tex, limits.end() if limits else at)
+    if scripts is None:
+        return None
+    sub, sup, after = scripts
+    if word == "mathop":
+        x = _rewrite(body)
+    elif word == "operatorname":
+        x = "\\operatorname{%s}" % _rewrite(body)
+    else:
+        x = "\\" + _RENAME.get(word, word)
+    if sup is not None:
+        x = "\\overset{%s}{%s}" % (_rewrite(sup), x)
+    if sub is not None:
+        x = "\\underset{%s}{%s}" % (_rewrite(sub), x)
+    return ("{%s}" % x if sub is None and sup is None else x), after
+
+
 def _rewrite(tex: str) -> str:
     """Rewrite the simple LaTeX spellings mathtext lacks into ones it draws; anything unclear is left for mathtext to report."""
     out, tags, pos = [], [], 0
@@ -154,7 +222,11 @@ def _rewrite(tex: str) -> str:
         first = _group(tex, end)
         second = _group(tex, first[1]) if first else None
         pos = end
-        if word in _RENAME:
+        operator = _operator(word, tex, end)
+        if operator:
+            out.append(operator[0])
+            pos = operator[1]
+        elif word in _RENAME:
             out.append("\\" + _RENAME[word])
         elif word in _DROP:
             pass  # what follows a dropped word is never a letter, so nothing can join
