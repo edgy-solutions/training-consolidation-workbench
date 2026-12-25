@@ -202,9 +202,23 @@ def _tighten(tex: str) -> str:
     return "".join(out)
 
 
+def _fresh_parser():
+    """Clear the flag that matplotlib's one shared mathtext parser leaves set when a parse fails.
+
+    The parser sets _needs_space_after_subsuper on an operator such as \\log followed by _ or ^, and clears it only
+    when a parse succeeds. After a refused formula (\\log_ for one), the next formula drawn would gain a thin space
+    after its first script, and _render's cache would keep that picture. Called before every parse here.
+    """
+    from matplotlib.mathtext import MathTextParser
+
+    if MathTextParser._parser is not None:
+        MathTextParser._parser._needs_space_after_subsuper = False
+
+
 @lru_cache(maxsize=256)
 def _render(tex: str) -> bytes:
     with rc_context({"mathtext.fontset": "cm"}):
+        _fresh_parser()
         fig = Figure()
         fig.text(0, 0, f"${tex}$", fontsize=FONT_SIZE, color=COLOR)
         buf = io.BytesIO()
@@ -357,6 +371,7 @@ def _measure(tex):
     from matplotlib.mathtext import MathTextParser
 
     with rc_context({"mathtext.fontset": "cm"}):
+        _fresh_parser()
         w, h, d, _, _ = MathTextParser("path").parse(f"${tex}$", dpi=DPI, prop=FontProperties(size=FONT_SIZE))
     k = 72.0 / DPI
     return (w * k, (h - d) * k, d * k)
@@ -462,6 +477,7 @@ def _figure(pieces):
 def _render_environment(tex: str) -> bytes:
     _, pieces = _compose(tex)
     with rc_context({"mathtext.fontset": "cm"}):
+        _fresh_parser()
         buf = io.BytesIO()
         _figure(pieces).savefig(buf, format="png", dpi=DPI, transparent=True, bbox_inches="tight", pad_inches=0.04)
     return buf.getvalue()
