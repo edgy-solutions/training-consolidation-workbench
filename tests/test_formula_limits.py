@@ -18,15 +18,15 @@ def same(typed, drawn):
     assert render_formula(typed) == render_formula(drawn)
 
 
-@pytest.mark.parametrize("x", ["lim", r"\max", "f(x)"])
+@pytest.mark.parametrize("x,shown", [("lim", r"\operatorname{lim}"), (r"\max", r"\max"), ("f(x)", "f(x)")])
 @pytest.mark.parametrize("scripts,drawn", [
     (r"_{a}", r"\underset{a}{%s}"),
     (r"^{b}", r"\overset{b}{%s}"),
     (r"_{a}^{b}", r"\underset{a}{\overset{b}{%s}}"),
     (r"^{b}_{a}", r"\underset{a}{\overset{b}{%s}}"),
 ])
-def test_mathop_limits_draws_as_underset_and_overset(x, scripts, drawn):
-    same(r"\mathop{%s}\limits%s" % (x, scripts), drawn % x)
+def test_mathop_limits_draws_as_underset_and_overset(x, shown, scripts, drawn):
+    same(r"\mathop{%s}\limits%s" % (x, scripts), drawn % shown)
 
 
 @pytest.mark.parametrize("typed,drawn", [
@@ -40,8 +40,20 @@ def test_mathop_limits_draws_as_underset_and_overset(x, scripts, drawn):
     (r"\mathop{X}", r"{X}"),
     (r"\mathop{X}_{a}", r"{X}_{a}"),
     (r"\mathop{X}\limits", r"{X}"),
-    (r"\mathop{\mathop{lim}\limits_{n \to \infty}} {a_n}", r"{\underset{n \to \infty}{lim}} {a_n}"),
-    (r"\mathop{sinc} {x}", r"{sinc} {x}"),
+    (r"\mathop{\mathop{lim}\limits_{n \to \infty}} {a_n}", r"{\underset{n \to \infty}{\operatorname{lim}}} {a_n}"),
+    (r"\mathop{sinc} {x}", r"\operatorname{sinc} {x}"),
+    (r"\mathop{\mathop{max}\limits_{x}} {f(x)}", r"{\underset{x}{\operatorname{max}}} {f(x)}"),
+    (r"\mathop{{log}_{2}} {x}", r"{\operatorname{log}_{2}} {x}"),
+    (r"\mathop{log_2} {x}", r"{\operatorname{log}_{2}} {x}"),
+    (r"\mathop{\mathrm{argmax}} {x}", r"\operatorname{argmax} {x}"),
+    (r"\mathop{M} {x}", r"{M} {x}"),
+    (r"\int\limits_\mathbb{R} f", r"\underset{\mathbb{R}}{\int} f"),
+    (r"\mathop{X}\limits_\mathrm{a}", r"\underset{\mathrm{a}}{X}"),
+    (r"\mathop{X}\limits_\text{ab}", r"\underset{\text{ab}}{X}"),
+    (r"\mathop{X}\limits_\frac{1}{2}", r"\underset{\frac{1}{2}}{X}"),
+    (r"\mathop{X}\limits_\frac {1} {2}", r"\underset{\frac{1}{2}}{X}"),
+    (r"\mathop{X}\limits_\sqrt[3]{x}", r"\underset{\sqrt[3]{x}}{X}"),
+    (r"\mathop{X}\limits_\alpha {y}", r"\underset{\alpha}{X} {y}"),
     (r"\int\limits_{0}^{1} f", r"\underset{0}{\overset{1}{\int}} f"),
     (r"\oint\limits_{0}^{1} f", r"\underset{0}{\overset{1}{\oint}} f"),
     (r"\int \limits _0 f", r"\underset{0}{\int} f"),
@@ -82,7 +94,15 @@ def test_the_over_under_words_are_mathtexts_own():
     (r"\mathop{X}_{a}", r"{X}_{a}"),
     (r"\mathop{\mathop{a}\limits_{b}}\limits_{c}", r"\underset{c}{\underset{b}{a}}"),
     (r"\mathop{X}\limits_{\mathop{y}\limits^{z}}", r"\underset{\overset{z}{y}}{X}"),
-    (r"\mathop{\mathop{lim}\limits_{n \to \infty}} {a_n}", r"{\underset{n \to \infty}{lim}} {a_n}"),
+    (r"\mathop{\mathop{lim}\limits_{n \to \infty}} {a_n}", r"{\underset{n \to \infty}{\operatorname{lim}}} {a_n}"),
+    (r"\mathop{sinc} {x}", r"\operatorname{sinc} {x}"),
+    (r"\mathop{{log}_{2}} {x}", r"{\operatorname{log}_{2}} {x}"),
+    (r"\mathop{ {log}^{2}_{b} }", r"{\operatorname{log}_{b}^{2}}"),
+    (r"\mathop{max}\limits_{x}", r"\underset{x}{\operatorname{max}}"),
+    (r"\mathop{{log}_{2}}\limits_{x}", r"\underset{x}{\operatorname{log}_{2}}"),
+    (r"\mathop{a+b}", r"{a+b}"),
+    (r"\mathop{X}\limits_\frac {1} {2}", r"\underset{\frac {1} {2}}{X}"),
+    (r"\mathop{X}\limits_\alpha {y}", r"\underset{\alpha}{X} {y}"),
     (r"\int\limits_{0}^{1} f", r"\underset{0}{\overset{1}{\int}} f"),
     (r"\le\limits_a", r"\underset{a}{\leq}"),
     (r"\operatorname*{\le}_a", r"\underset{a}{\operatorname{\leq}}"),
@@ -97,6 +117,7 @@ def test_the_rewritten_string(typed, rewritten):
     r"\operatorname{argmax}_{x} f", r"\operatorname {argmax} ^ 2", r"x\limits_a", r"{x}\limits_a", r"\limits_a",
     r"\nolimits", r"\int\nolimits_0", r"\mathop x", r"\mathop\limits_a", r"\operatorname*", r"\mathop{X}\limits_",
     r"\int\limits_{0", r"\int\limitsx",
+    r"\mathop*{X}", r"\mathop{X}\limits_\frac{1}", r"\int\limits_\mathbb",
 ])
 def test_anything_else_is_left_alone(tex):
     assert _rewrite(tex) == tex
@@ -116,6 +137,30 @@ def test_inside_an_environment(body):
 
 def ink(png):
     return np.asarray(Image.open(io.BytesIO(png)).convert("RGBA"))[:, :, 3] > 0
+
+
+def columns(tex):
+    return np.flatnonzero(ink(render_formula(tex)).any(axis=0))
+
+
+def gap(tex, name):
+    """Blank columns between the ink of the name, drawn alone, and the argument's ink to its right."""
+    end = columns(name)
+    end = end[-1] - end[0]  # measured from the first ink, which the crop puts in the same place
+    all_ = columns(tex) - columns(tex)[0]
+    return all_[all_ > end][0] - end - 1
+
+
+@pytest.mark.parametrize("typed,name,glued", [
+    (r"\mathop{sinc} {x}", r"\operatorname{sinc}", r"{sinc} {x}"),
+    (r"\mathop{{log}_{2}} {x}", r"\operatorname{log}_{2}", r"{{log}_{2}} {x}"),
+    (r"\mathop{\mathop{max}\limits_{x}} {f(x)}", r"\underset{x}{\operatorname{max}}", r"{\underset{x}{max}} {f(x)}"),
+])
+def test_a_name_stands_apart_from_its_argument(typed, name, glued):
+    apart = gap(typed, name)
+    assert apart >= 3
+    bare = glued[:glued.rindex(" ")]
+    assert gap(glued, bare) < apart
 
 
 @pytest.mark.parametrize("mark,below", [("_", True), ("^", False)])
