@@ -17,6 +17,9 @@ l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
 but a \\mathop name of two or more letters becomes \\operatorname.
 Spaces after ^ and _ are dropped, as TeX drops them (x^ {10} is x^{10}), except inside a \\text body,
 where mathtext draws them (_tighten).
+Before all of that, typed characters that mathtext would draw as other glyphs are rewritten (_typed): in math
+\\pm, \\mu, degrees, superscript and subscript runs, fractions, a few signs, accented A and odd spaces; inside
+\\text only the micro sign and spaces. Those with no rewrite, and those with no glyph at all, are refused.
 
 Two environments are laid out here, not by mathtext (which has none): a formula is
 [prefix] \\begin{E} body \\end{E} [suffix] with E = aligned or cases, exactly one environment. Rows split on
@@ -45,6 +48,7 @@ import matplotlib
 matplotlib.use("Agg")
 from matplotlib import rc_context  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
+from matplotlib.font_manager import findfont, get_font  # noqa: E402
 
 ROUTE = "/source/formula.png"
 MAX_TEX = 400
@@ -560,6 +564,121 @@ def _tighten(tex: str) -> str:
     return "".join(out)
 
 
+# ---- typed characters: rewritten or refused before mathtext sees them -------------------------------------------
+# The cm fontset looks up U+00A1-U+00C4 by raw code in the Computer Modern fonts, which keep other glyphs there
+# (a typed plus-minus draws delta), and draws a dummy sign for a character no font has. Neither raises.
+
+TEXT_CHARACTER = "Put {} outside \\text: inside it, mathtext draws another character."
+TYPED_CHARACTER = "Can't draw {}: mathtext draws another character in its place. Write it as a LaTeX command."
+_DEGREE = "\u00b0"
+_SIGNS = {
+    "±": r"\pm", "\u00b5": r"\mu", "½": r"\frac{1}{2}", "¼": r"\frac{1}{4}", "¾": r"\frac{3}{4}",
+    "\u2219": r"\cdot",  # bullet operator, pasted from PDFs as a product: cm draws kappa, upright fonts a caron
+    "£": r"\sterling", "¢": r"\cent", "¥": r"\yen", "©": r"\copyright", "®": r"\circledR", "§": r"\S", "¶": r"\P",
+    "À": r"\grave{A}", "Á": r"\acute{A}", "Â": r"\hat{A}", "Ã": r"\tilde{A}", "Ä": r"\ddot{A}",
+}
+_SUPERSCRIPTS = dict(zip("²³¹⁰ⁱ⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ", "2310i456789+-=()n"))
+_SUBSCRIPTS = dict(zip("₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₒₓₔₕₖₗₘₙₚₛₜ", "0123456789+-=()aeox\u0259hklmnpst"))
+_FIXED_SPACES = [chr(c) for c in range(0x2002, 0x200B)] + ["\u202f"]
+_DROPPED = {"\u00ad": "", "\u200b": ""}  # soft hyphen, zero-width space
+_MATH_SPACES = {"\u00a0": " ", **dict.fromkeys(_FIXED_SPACES, r"\,"), **_DROPPED}
+_TEXT_SWAPS = {"\u00b5": "\u03bc", "\u00a0": " ", **dict.fromkeys(_FIXED_SPACES, " "), **_DROPPED}
+# drawn as something else: all of U+00A1-U+00C4 but the left guillemet, the not sign and the middle dot
+_MISDRAWN = {chr(c) for c in range(0xA1, 0xC5)} - set("«¬·")
+_IN_TABLE = {_DEGREE, *_SIGNS, *_SUPERSCRIPTS, *_SUBSCRIPTS}
+
+
+@lru_cache(maxsize=1)
+def _fallback_charmap() -> frozenset:
+    """Code points STIXGeneral has: where mathtext looks when cm has no glyph, before it draws the dummy sign."""
+    return frozenset(get_font(findfont("STIXGeneral")).get_charmap())
+
+
+def _no_glyph(c: str) -> bool:
+    return ord(c) not in _fallback_charmap()
+
+
+def _typed_text(part: str) -> str:
+    """A \\text body with its command: mathtext reads no commands there, so only plain characters can stand in."""
+    out = []
+    for c in part:
+        if c in _TEXT_SWAPS:
+            c = _TEXT_SWAPS[c]
+        elif c.isspace():
+            c = " "
+        elif not c.isascii() and (c in _IN_TABLE or c in _MISDRAWN or _no_glyph(c)):
+            raise FormulaError(TEXT_CHARACTER.format(c))
+        out.append(c)
+    return "".join(out)
+
+
+# a math run that ends in a superscript or a subscript, which a second one of the same sign cannot follow
+_ENDS_IN_SCRIPT = {sign: re.compile(r"\%s ?(?:\w|\\[A-Za-z]+|\{[^{}]*\})$" % sign) for sign in "^_"}
+# a group just opened by a sign, as in x^{ or s_ {, or a root's index just opened, \sqrt[: the script is already there
+_OPENS_SCRIPT = {"^": re.compile(r"(?:\^ ?\{|\\sqrt ?\[)$"), "_": re.compile(r"_ ?\{$")}
+
+
+def _unescaped(tex: str, i: int) -> bool:
+    """Whether tex[i] follows an even number of backslashes, so is not escaped."""
+    return (i - len(tex[:i].rstrip("\\"))) % 2 == 0
+
+
+def _typed_math(tex: str, pos: int, end: int, out: list) -> None:
+    """Append tex[pos:end], which is math, to out with its typed characters rewritten."""
+    while pos < end:
+        c, after = tex[pos], pos + 1
+        if c.isascii():
+            piece = c
+        elif c in _SUPERSCRIPTS or c in _SUBSCRIPTS or c == _DEGREE:
+            done = "".join(out).rstrip(" ")
+            if c == _DEGREE:
+                sign, script = "^", r"\circ"
+            else:
+                table, sign = (_SUPERSCRIPTS, "^") if c in _SUPERSCRIPTS else (_SUBSCRIPTS, "_")
+                while after < end and tex[after] in table:
+                    after += 1
+                script = "".join(table[d] for d in tex[pos:after])
+            if done[-1:] in ("^", "_") and _unescaped(done, len(done) - 1):
+                piece = "{%s}" % script  # x^² is x^{2}: the sign is typed already
+            elif (m := _OPENS_SCRIPT[sign].search(done)) and _unescaped(done, m.start()):
+                piece = script  # x^{²} is x^{2}, x^{°} is x^{\circ}, \sqrt[³]{x} is \sqrt[3]{x}: raised once, not twice
+            elif _ENDS_IN_SCRIPT[sign].search(done) or (c == _DEGREE and not (
+                    done[-1:].isalnum() or done[-1:] in (")", "]", "}"))):
+                piece = "{}%s{%s}" % (sign, script)  # m²° would be a double superscript; °C has no base
+            else:
+                piece = "%s{%s}" % (sign, script)
+        elif c in _SIGNS:
+            piece = _SIGNS[c]
+        elif c in _MATH_SPACES:
+            piece = _MATH_SPACES[c]
+        elif c.isspace():
+            piece = " "  # a line or paragraph separator, an ideographic space: spaces, as they were before
+        elif c in _MISDRAWN or _no_glyph(c):
+            raise FormulaError(TYPED_CHARACTER.format(c))
+        else:
+            piece = c
+        before = tex[:pos]
+        if piece != " " and (len(before) - len(before.rstrip("\\"))) % 2:
+            piece = tex[pos:after]  # after a lone backslash a rewrite would make \\, a row break; mathtext reports it
+        out.append(piece)
+        if not c.isascii():
+            out.append(_gap(out, tex, after))  # \mu m, not \mum
+        pos = after
+
+
+def _typed(tex: str) -> str:
+    """Rewrite or refuse the typed characters mathtext would draw wrongly; \\text bodies have their own rules."""
+    out, pos = [], 0
+    for m in _TEXT.finditer(tex):
+        group = _group(tex, m.end()) if m.start() >= pos else None
+        if group:
+            _typed_math(tex, pos, m.start(), out)
+            out.append(_typed_text(tex[m.start():group[1]]))
+            pos = group[1]
+    _typed_math(tex, pos, len(tex), out)
+    return "".join(out)
+
+
 # matplotlib has one mathtext parser for the whole process, and the PNG route runs on a thread pool. Every parse here
 # holds this lock, with the reset before it, so one request can neither clear another's flag mid-parse nor share the
 # parser with it. Reentrant, so code that holds it may still call _measure.
@@ -852,6 +971,7 @@ def render_formula(tex: str) -> bytes:
     """PNG bytes (transparent background, dark text) for one LaTeX expression; FormulaError when it can't."""
     tex = _clean(tex)
     try:
+        tex = _typed(tex)  # first, so that both paths and _rewrite see only what mathtext draws rightly
         if _is_environment(tex):
             return _render_environment(tex)
         return _render(_tighten(_rewrite(tex)))
