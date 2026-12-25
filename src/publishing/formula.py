@@ -11,7 +11,8 @@ network. It covers fractions, roots, Greek letters, sub- and superscripts, accen
 A few LaTeX spellings mathtext lacks are rewritten to ones it draws, at draw time only (the stored link is
 never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\stackrel{a}{b} -> \\overset{a}{b};
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
-\\tag{n} -> a trailing \\quad(n). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
+\\tag{n} -> a trailing \\quad(n); \\substack{a \\\\ b} -> rows stacked with \\genfrac (at most MAX_ROWS;
+render_formula trims the blank the stack leaves, _trim). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
 l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
 Spaces after ^ and _ are dropped, as TeX drops them (x^ {10} is x^{10}), except inside a \\text body,
 where mathtext draws them (_tighten).
@@ -27,7 +28,7 @@ positions (_layout): aligned pairs its columns right, left, right, left... on on
 pairs (8 columns), and as many cases rows as the brace construction reaches (_brace). A binary operator that
 starts a right-hand aligned cell is spaced as binary, as in TeX.
 
-Refused with a message of their own: other environments (matrix...), \\\\ outside an environment, & beside one,
+Refused with a message of their own: other environments (matrix...), \\\\ outside an environment and \\substack, & beside one,
 a second or nested environment, and an environment with nothing in any cell. Still refused with the parser's
 message: \\boxed, \\underbrace/\\overbrace, \\SI and \\ce.
 """
@@ -48,6 +49,7 @@ MAX_TEX = 400
 FONT_SIZE = 28
 DPI = 200
 COLOR = "#1a1a1a"
+MAX_ROWS = 8  # in an environment, and in a \\substack
 
 
 class FormulaError(ValueError):
@@ -56,6 +58,8 @@ class FormulaError(ValueError):
 
 ONE_LINE = "One line only: insert each line of a multi-line formula as its own formula."
 STRAY_AMPERSAND = "An & next to an environment belongs inside it, in one of its cells."
+SUBSTACK_EMPTY = r"\substack needs rows, such as \substack{i<n \\ j<m}."
+SUBSTACK_ROWS = f"A \\substack can hold at most {MAX_ROWS} rows."
 _AMPERSAND = re.compile(r"(?<!\\)&")  # \& is a printed ampersand
 _ENV_WORD = re.compile(r"\\(?:begin|end)(?![A-Za-z])")
 
@@ -84,7 +88,7 @@ def _clean(tex: str) -> str:
     if len(tex) > MAX_TEX:
         raise FormulaError(f"That formula is {len(tex)} characters; the limit is {MAX_TEX}.")
     if not _is_environment(tex):
-        if "\n" in tex or "\\\\" in tex:
+        if "\n" in tex or "\\\\" in _outside_substack(tex):
             raise FormulaError(ONE_LINE)
         # a one-line formula keeps a plain & as text, as before environments were drawn ("R & D")
     if "$" in tex:
@@ -131,6 +135,72 @@ def _group(s: str, i: int):
     return None
 
 
+def _substack_spans(tex: str) -> list:
+    """(start, end, content) of every outermost \\substack{...} in tex."""
+    spans, pos = [], 0
+    for m in _WORD.finditer(tex):
+        before = tex[:m.start()]
+        is_command = (len(before) - len(before.rstrip("\\"))) % 2 == 0  # not the second half of a \\
+        group = _group(tex, m.end()) if m.group(1) == "substack" and is_command and m.start() >= pos else None
+        if group:
+            spans.append((m.start(), group[1], group[0]))
+            pos = group[1]
+    return spans
+
+
+def _outside_substack(tex: str) -> str:
+    """tex with every \\substack{...} group cut out: the \\\\ in one breaks its rows, not the formula's line."""
+    out, pos = [], 0
+    for start, end, _ in _substack_spans(tex):
+        out.append(tex[pos:start])
+        pos = end
+    out.append(tex[pos:])
+    return "".join(out)
+
+
+def _substack_rows(content: str) -> list:
+    """The rows of a \\substack's content: split at each \\\\ outside braces, one trailing empty row dropped."""
+    rows, depth, last, i = [], 0, 0, 0
+    while i < len(content):
+        if content[i] == "\\":
+            m = _ROW_BREAK.match(content, i)
+            if m and depth == 0:
+                rows.append(content[last:i])
+                last = m.end()
+            i = m.end() if m else i + 2  # an escaped character (\\{ \\}) is not a brace
+            continue
+        depth += {"{": 1, "}": -1}.get(content[i], 0)
+        i += 1
+    rows.append(content[last:])
+    rows = [_strip(r) for r in rows]
+    if len(rows) > 1 and not rows[-1]:
+        rows.pop()
+    return rows
+
+
+def _has_stack(tex: str) -> bool:
+    """Whether tex holds a \\substack of two or more rows, at any depth."""
+    for _, _, content in _substack_spans(tex):
+        rows = _substack_rows(content)
+        if len(rows) > 1 or _has_stack(rows[0]):
+            return True
+    return False
+
+
+_STACK = r"\genfrac{}{}{0}{0}{%s}{%s}"  # one over the other, no rule, at the current size
+
+
+def _stack(rows: list, superscript: bool) -> str:
+    """rows, one over the other. Nesting with an empty item gives every row the same tight pitch, and leaves a
+    blank on the far side from the operator: below the rows in a subscript, above them in a superscript."""
+    if len(rows) == 1:
+        return "{%s}" % rows[0]
+    out = "{}"  # the empty item; mathtext refuses a bare {} as a genfrac argument, so G braces it again
+    for row in rows if superscript else reversed(rows):
+        out = _STACK % ((out, row) if superscript else (row, out))
+    return "{%s}" % out
+
+
 _ENDS_IN_COMMAND = re.compile(r"\\[A-Za-z]+$")
 
 
@@ -171,6 +241,15 @@ def _rewrite(tex: str) -> str:
         elif word == "stackrel" and second:
             out.append("\\overset{%s}{%s}" % (_rewrite(first[0]), _rewrite(second[0])))
             pos = second[1]
+        elif word == "substack":
+            rows = _substack_rows(first[0]) if first else []
+            if not any(rows):
+                raise FormulaError(SUBSTACK_EMPTY)
+            if len(rows) > MAX_ROWS:
+                raise FormulaError(SUBSTACK_ROWS)
+            superscript = tex[:m.start()].rstrip(" ").endswith(("^{", "^"))
+            out.append(_stack([_rewrite(r) or "{}" for r in rows], superscript))
+            pos = first[1]
         elif word in ("xrightarrow", "xleftarrow") and first:
             arrow = "rightarrow" if word == "xrightarrow" else "leftarrow"
             out.append("\\overset{%s}{\\%s}" % (_rewrite(first[0]), arrow))
@@ -214,7 +293,6 @@ def _render(tex: str) -> bytes:
 
 # ---- environments: aligned and cases, laid out here and drawn cell by cell -------------------------------------
 
-MAX_ROWS = 8
 MAX_PAIRS = 4
 AXIS = 0.25  # the math axis above the baseline, in em
 THIN = 0.17  # prefix/suffix to block, em
@@ -308,6 +386,18 @@ def _layout(kind, rows, prefix, suffix, brace=None):
     return Layout(tuple(pieces), brace_at, AXIS * EM, tuple(ys))
 
 
+def _split_rows(body):
+    """body split at its row breaks; a \\\\ inside a \\substack breaks that stack's rows, not the environment's."""
+    spans = _substack_spans(body)
+    rows, last = [], 0
+    for m in _ROW_BREAK.finditer(body):
+        if not any(start <= m.start() < end for start, end, _ in spans):
+            rows.append(body[last:m.start()])
+            last = m.end()
+    rows.append(body[last:])
+    return rows
+
+
 def _split_environment(tex):
     """(kind, prefix, rows of cell source, suffix) of a formula with one aligned or cases environment."""
     found = _ENV_TAG.findall(tex)
@@ -326,14 +416,14 @@ def _split_environment(tex):
         raise FormulaError("A \\left ... \\right pair can't reach around an environment; "
                            "put the brackets inside the cells, or leave them out.")
     for outside in (prefix, suffix):
-        if "\n" in outside or "\\\\" in outside:
+        if "\n" in outside or "\\\\" in _outside_substack(outside):
             raise FormulaError(ONE_LINE)
         if _AMPERSAND.search(outside):
             raise FormulaError(STRAY_AMPERSAND)
     if kind == "aligned":
         body = _OPTION.sub("", body, count=1)
     body = _strip(re.sub(r"\s+", " ", body))
-    rows = [[_strip(c) for c in _AMPERSAND.split(r)] for r in _ROW_BREAK.split(body)]
+    rows = [[_strip(c) for c in _AMPERSAND.split(r)] for r in _split_rows(body)]
     if len(rows) > 1 and rows[-1] == [""]:
         rows.pop()  # a trailing \\ before \end is not a row
     if not any(c for r in rows for c in r):
@@ -467,13 +557,28 @@ def _render_environment(tex: str) -> bytes:
     return buf.getvalue()
 
 
+def _trim(png: bytes) -> bytes:
+    """png cut to its inked rows plus savefig's own padding, the width unchanged: tight bbox crops to the boxes
+    of the text, and a stack's box holds a blank."""
+    from PIL import Image
+
+    image = Image.open(io.BytesIO(png)).convert("RGBA")
+    ink = image.getchannel("A").getbbox()
+    if not ink:
+        return png
+    pad = round(0.04 * DPI)
+    buf = io.BytesIO()
+    image.crop((0, max(0, ink[1] - pad), image.width, min(image.height, ink[3] + pad))).save(
+        buf, format="PNG", dpi=(DPI, DPI))
+    return buf.getvalue()
+
+
 def render_formula(tex: str) -> bytes:
     """PNG bytes (transparent background, dark text) for one LaTeX expression; FormulaError when it can't."""
     tex = _clean(tex)
     try:
-        if _is_environment(tex):
-            return _render_environment(tex)
-        return _render(_tighten(_rewrite(tex)))
+        png = _render_environment(tex) if _is_environment(tex) else _render(_tighten(_rewrite(tex)))
+        return _trim(png) if _has_stack(tex) else png
     except FormulaError:
         raise
     except Exception as e:  # mathtext raises ValueError/ParseFatalException with a parser message
