@@ -524,3 +524,14 @@ def test_brace_pictures_drawn_on_eight_threads_match_those_drawn_on_one():
     with ThreadPoolExecutor(8) as pool:
         together = list(pool.map(draw, formulas))
     assert [t for t, a, b in zip(formulas, alone, together) if a != b] == []
+
+
+@pytest.mark.parametrize("typed,latex", [
+    (r"\underbrace{x²}_{n}", r"\underbrace{x^{2}}_{n}"),
+    (r"\overbrace{a ± b}^{k}", r"\overbrace{a \pm b}^{k}"),
+    (r"\underbrace{a + b}_{n²}", r"\underbrace{a + b}_{n^{2}}"),
+    (r"\underbrace{\textsf{a b}}_{n}", r"\underbrace{\mathsf{a\ b}}_{n}"),
+])
+def test_a_brace_formula_gets_the_typed_and_textsf_rewrites(typed, latex):
+    # #65's typed characters and #61's \textsf reach the brace path as they reach the others
+    assert render_formula(typed) == render_formula(latex)
