@@ -226,6 +226,23 @@ def test_a_box_after_an_escaped_mark_or_a_symbol_is_drawn(tex):
 
 
 @pytest.mark.parametrize("tex", [
+    r"\overset{a}\boxed{b}", r"\underset{a}\boxed{b}", r"\overset{a} \boxed{b}", r"\frac{a}\boxed{b}",
+])
+def test_a_box_as_the_second_argument_of_a_command_is_refused(tex):
+    refused(tex, PLACE)
+
+
+@pytest.mark.parametrize("tex", [r"\overset{a}{b}\boxed{c}", r"{a}\boxed{b}", r"\hat{a}\boxed{b}"])
+def test_a_box_after_a_finished_argument_is_drawn(tex):
+    assert render_formula(tex).startswith(b"\x89PNG")
+
+
+@pytest.mark.parametrize("tex", [r"\tag{1}\boxed{b}+c", r"\boxed{b} \tag{1} +c", r"\boxed{b}+c\tag{1}"])
+def test_a_tag_beside_a_box_is_drawn_at_the_end_of_the_line(tex):
+    assert render_formula(tex) == render_formula(r"\boxed{b}+c \quad(1)")
+
+
+@pytest.mark.parametrize("tex", [
     r"\boxed{a} \begin{aligned} b \end{aligned}",
     r"\begin{cases} \boxed{a} & b \end{cases}",
     r"\begin{aligned} a &= \boxed{b} \\ c &= d \end{aligned}",
