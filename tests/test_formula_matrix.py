@@ -508,10 +508,18 @@ def test_one_pair_of_braces_changes_nothing(inside, scripts):
 @pytest.mark.parametrize("a,b", [
     ("^{B}_{A}", "_{A}^{B}"), ("^B _A", "_{A}^{B}"), (" ^ { B } _ { A }", "_{A}^{B}"), ("^T", "^{T}"),
     (r"_\alpha", r"_{\alpha}"), (r"^\le", r"^{\leq}"),
+    # a prime after a matrix goes to its corner, as ^{\prime} does, not to mid-height
+    ("'", r"^{\prime}"), (" ''", r"^{\prime\prime}"), ("'^{2}", r"^{\prime 2}"), ("'_{x}", r"_{x}^{\prime}"),
+    ("'^\\mathrm{T}", r"^{\prime \mathrm{T}}"),
 ])
 @pytest.mark.parametrize("kind", ["matrix", "pmatrix", "Vmatrix"])
 def test_scripts_are_the_same_however_they_are_typed(kind, a, b):
     assert render_formula(env(kind, BODY, suffix=a)) == render_formula(env(kind, BODY, suffix=b))
+
+
+def test_a_prime_and_a_second_superscript_are_refused():
+    with pytest.raises(FormulaError, match="^A matrix takes one _ and one \\^ at most\\.$"):
+        render_formula(env("pmatrix", BODY, suffix="'^{2}^{3}"))
 
 
 def test_a_script_takes_one_character_and_the_rest_stays_the_suffix():
