@@ -215,6 +215,7 @@ TYPED_CHARACTER = "Can't draw {}: mathtext draws another character in its place.
 _DEGREE = "\u00b0"
 _SIGNS = {
     "±": r"\pm", "\u00b5": r"\mu", "½": r"\frac{1}{2}", "¼": r"\frac{1}{4}", "¾": r"\frac{3}{4}",
+    "\u2219": r"\cdot",  # bullet operator, pasted from PDFs as a product: cm draws kappa, upright fonts a caron
     "£": r"\sterling", "¢": r"\cent", "¥": r"\yen", "©": r"\copyright", "®": r"\circledR", "§": r"\S", "¶": r"\P",
     "À": r"\grave{A}", "Á": r"\acute{A}", "Â": r"\hat{A}", "Ã": r"\tilde{A}", "Ä": r"\ddot{A}",
 }
@@ -255,6 +256,8 @@ def _typed_text(part: str) -> str:
 
 # a math run that ends in a superscript or a subscript, which a second one of the same sign cannot follow
 _ENDS_IN_SCRIPT = {sign: re.compile(r"\%s ?(?:\w|\\[A-Za-z]+|\{[^{}]*\})$" % sign) for sign in "^_"}
+# a group just opened by a sign, as in x^{ or s_ {, or a root's index just opened, \sqrt[: the script is already there
+_OPENS_SCRIPT = {"^": re.compile(r"(?:\^ ?\{|\\sqrt ?\[)$"), "_": re.compile(r"_ ?\{$")}
 
 
 def _unescaped(tex: str, i: int) -> bool:
@@ -279,6 +282,8 @@ def _typed_math(tex: str, pos: int, end: int, out: list) -> None:
                 script = "".join(table[d] for d in tex[pos:after])
             if done[-1:] in ("^", "_") and _unescaped(done, len(done) - 1):
                 piece = "{%s}" % script  # x^² is x^{2}: the sign is typed already
+            elif (m := _OPENS_SCRIPT[sign].search(done)) and _unescaped(done, m.start()):
+                piece = script  # x^{²} is x^{2}, x^{°} is x^{\circ}, \sqrt[³]{x} is \sqrt[3]{x}: raised once, not twice
             elif _ENDS_IN_SCRIPT[sign].search(done) or (c == _DEGREE and not (
                     done[-1:].isalnum() or done[-1:] in (")", "]", "}"))):
                 piece = "{}%s{%s}" % (sign, script)  # m²° would be a double superscript; °C has no base

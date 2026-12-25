@@ -40,6 +40,17 @@ SAME = [
     ("m²°", r"m^{2}{}^{\circ}"),  # a second superscript, not a double one
     ("x^{2}°", r"x^{2}{}^{\circ}"),
     ("x_{1}₂", r"x_{1}{}_{2}"),
+    ("x^2²", r"x^2{}^{2}"),  # after a one-character script, a command script, a script with a space
+    ("x^\\alpha²", r"x^\alpha{}^{2}"),
+    ("x^ 2²", r"x^2{}^{2}"),
+    ("x^{²}", r"x^{2}"),  # a group the same sign just opened: raised once, not twice
+    ("x^ {²³}", r"x^{23}"),
+    ("s^{⁻¹}", r"s^{-1}"),
+    ("x_{₁}", r"x_{1}"),
+    ("x_ {₁₂}", r"x_{12}"),
+    (r"\sqrt[³]{x}", r"\sqrt[3]{x}"),
+    ("N∙m", r"N\cdot m"),  # U+2219, the bullet operator: cm draws kappa
+    (r"\mathrm{N∙m}", r"\mathrm{N\cdot m}"),
     ("a\u2028b", "a b"),  # separators are spaces, as before
     ("a\u3000b", "a b"),
     ("\\text{a\u3000b}", r"\text{a b}"),
@@ -112,7 +123,7 @@ def test_the_rewrite_draws_the_right_glyph(typed, glyph):
     assert _glyphs(typed) == [glyph]
 
 
-@pytest.mark.parametrize("c", list("±°²¹½£Ä¡¤¿₁😀中"))
+@pytest.mark.parametrize("c", list("±°²¹½£Ä¡¤¿₁ⁿ∙😀中"))
 def test_text_refuses_what_it_cannot_rewrite(c):
     with pytest.raises(FormulaError, match=re.escape(TEXT_CHARACTER.format(c))):
         render_formula(r"\text{%s}" % c)
@@ -134,7 +145,7 @@ def test_a_backslash_before_a_character_makes_no_row_break(typed):
 
 def test_characters_that_drew_rightly_are_unchanged():
     # Left as typed, so everything after _typed sees what it saw before, and draws what it drew.
-    for c in "éüñÅ×÷·¬«−≤≥→∞∑αΩℝ∙":
+    for c in "éüñÅ×÷·¬«−≤≥→∞∑αΩℝ":
         for tex in (f"x {c} y", r"\text{a %s b}" % c, r"\begin{aligned} x &= %s \end{aligned}" % c):
             assert _typed(tex) == tex
             render_formula(tex)
@@ -159,4 +170,15 @@ def test_the_stored_link_keeps_the_typed_character():
 ])
 def test_the_degree_sign_takes_a_base_only_after_one(typed, source):
     # Compared as source: with no base, mathtext draws ^{\circ} and {}^{\circ} alike.
+    assert _typed(typed) == source
+
+
+@pytest.mark.parametrize("typed,source", [
+    ("x^{²}", r"x^{2}"),
+    (r"\sqrt [³]{x}", r"\sqrt [3]{x}"),
+    ("x^{°}", r"x^{\circ}"),
+    ("x^{₁}", r"x^{_{1}}"),  # a subscript in a superscript's group is still lowered
+    (r"\^{²}", r"\^{^{2}}"),  # \^ is the hat accent, not a sign: the character keeps its own
+])
+def test_a_script_group_takes_the_character_unraised_only_after_its_own_sign(typed, source):
     assert _typed(typed) == source
