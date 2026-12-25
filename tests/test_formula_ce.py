@@ -4,7 +4,8 @@ import re
 import pytest
 
 from src.publishing.formula import (CE_ARROW, CE_ARROW_KIND, CE_BOND, CE_CHAR, CE_DOLLAR, CE_GROUP, CE_SPACE, TEXT_MATH,
-                                    FormulaError, _ce, _rewrite, formula_link, render_formula, texs_from_ref)
+                                    FormulaError, _ce, _rewrite, _text_pieces, formula_link, render_formula,
+                                    texs_from_ref)
 
 
 @pytest.mark.parametrize("tex,same_as", [
@@ -54,6 +55,16 @@ from src.publishing.formula import (CE_ARROW, CE_ARROW_KIND, CE_BOND, CE_CHAR, C
     (r"\text{a \ce{H2O} b \ce{O2}}", r"\text{a }{\mathrm{H}_{2}\mathrm{O}}\text{ b }{\mathrm{O}_{2}}"),
     (r"\ce{1/2O2}", r"1/2\,\mathrm{O}_{2}"),
     (r"\ce{ H2O }", r"\mathrm{H}_{2}\mathrm{O}"),
+    # a script or an accent takes the whole \text, as it does when the braces are typed
+    (r"x_\text{a \ce{H2O}}", r"x_{\text{a \ce{H2O}}}"),
+    (r"x^\text{\ce{H2O} b}", r"x^{\text{\ce{H2O} b}}"),
+    (r"\bar\text{a \ce{H2}}", r"\bar{\text{a \ce{H2}}}"),
+    (r"\ce{Ca(OH)_2}", r"\ce{Ca(OH)2}"),
+    (r"\ce{[Cu]_2}", r"\ce{[Cu]2}"),
+    (r"\ce{CuSO_4.5H2O}", r"\ce{CuSO4.5H2O}"),  # an adduct dot after a _ count
+    (r"\ce{(CH2)_n}", r"\ce{(CH2)_{n}}"),
+    (r"\ce{A $+$ B}", r"\mathrm{A} + \mathrm{B}"),  # a sign in $...$ is not a coefficient
+    (r"\ce{A $\rightarrow$ B}", r"\mathrm{A} \rightarrow \mathrm{B}"),
 ])
 def test_ce_draws_the_same_picture_as_the_mathtext_written_out(tex, same_as):
     assert render_formula(tex) == render_formula(same_as)
@@ -104,12 +115,18 @@ def test_ce_beside_other_text_is_one_group():
 
 
 def test_a_ce_inside_text_is_drawn_between_two_text_pieces():
-    assert _rewrite(r"\text{a \ce{H2O} b}") == r"\text{a }{\mathrm{H}_{2}\mathrm{O}}\text{ b}"
-    assert _rewrite(r"\text{\ce{H2O}}") == r"{\mathrm{H}_{2}\mathrm{O}}"
+    assert _rewrite(r"\text{a \ce{H2O} b}") == r"{\text{a }{\mathrm{H}_{2}\mathrm{O}}\text{ b}}"
+    assert _rewrite(r"\text{\ce{H2O}}") == r"{{\mathrm{H}_{2}\mathrm{O}}}"
     assert _rewrite(r"\text{a b}") == r"\text{a b}"
-    assert _rewrite(r"\text{a \le \ce{H2}}") == r"\text{a \leq }{\mathrm{H}_{2}}"  # the text is rewritten as before
+    assert _rewrite(r"\text{a \le \ce{H2}}") == r"{\text{a \leq }{\mathrm{H}_{2}}}"  # the text is rewritten as before
     # a \ce inside the one taken is part of it
-    assert _rewrite(r"\text{a \ce{A ->[$\ce{B}$] C}}") == r"\text{a }" + _rewrite(r"\ce{A ->[$\ce{B}$] C}")
+    assert _rewrite(r"\text{a \ce{A ->[$\ce{B}$] C}}") == r"{\text{a }%s}" % _rewrite(r"\ce{A ->[$\ce{B}$] C}")
+    assert _rewrite(r"\text{a \{ \ce{H2O}}") == r"{\text{a \{ }{\mathrm{H}_{2}\mathrm{O}}}"  # an escaped brace is printed
+    assert _text_pieces(r"a \\ce{H2O}") is None  # a row break, then the letters ce: not split
+
+
+def test_a_capital_typed_apart_is_not_a_coefficient():
+    assert _ce("C O2") == r"\mathrm{C} \mathrm{O}_{2}"
 
 
 def test_an_escaped_dollar_inside_math_in_ce_is_kept():
@@ -134,6 +151,7 @@ def test_math_inside_ce_gets_the_usual_renames():
     (r"\ce{A|B}", CE_CHAR.format("|")),
     (r"\ce{A & B}", CE_CHAR.format("&")),
     (r"\ce{H_}", CE_CHAR.format("_")),
+    (r"\ce{SO4_2}", CE_CHAR.format("_")),  # a _ count follows letters or a bracket, not a count
     (r"\ce{_H}", CE_CHAR.format("_")),
     (r"\ce{{H}}", CE_CHAR.format("{")),
     (r"\ce{A ->[a][b][c] B}", CE_ARROW),

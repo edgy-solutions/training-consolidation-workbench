@@ -191,7 +191,8 @@ def _rewrite(tex: str) -> str:
             out.append("{" + _rewrite(second[0]) + "}")  # braces keep a script's argument whole
             pos = second[1]
         elif word == "text" and first and (pieces := _text_pieces(first[0])):
-            out.append("".join(_rewrite(p) if math else "\\text{%s}" % _rewrite(p) for p, math in pieces if p))
+            # braced, so that a script or an accent before the \text takes every piece
+            out.append("{%s}" % "".join(_rewrite(p) if math else "\\text{%s}" % _rewrite(p) for p, math in pieces if p))
             pos = first[1]
         elif word == "ce" and first:
             out.append("{" + _rewrite(_ce(first[0])) + "}")  # braces keep it one group after ^ or _
@@ -249,6 +250,7 @@ _CE_NUMBER = re.compile(r"\d+(?:[./]\d+)*")
 # a leading number is a coefficient before a letter or (, with any isotope scripts in between
 _CE_COEFFICIENT = re.compile(r"(?=[./]*\d)[\d./]+(?=(?:[\^_](?:\{[^{}]*\}|\d+))*[A-Za-z(])")
 _CE_LETTERS = re.compile(r"[A-Za-z]+")
+_CE_SUBSCRIPT = re.compile(r"\d+|[a-z]")  # after _: a count, or one letter, as in (CH2)_n
 _CE_DIGITS = re.compile(r"\d+")
 _CE_CHARGE = re.compile(r"[\d+-]+")
 # a charge: a run of + or - at the end of the token, or just before its state, as in Na+(aq)
@@ -349,7 +351,7 @@ def _ce_species(token: str) -> str:
         elif c in "()[]":
             out.append(c)
             i, kind = i + 1, c
-        elif c == "_" and previous in ("letters", ")", "]") and (script := _ce_script(token, i, _CE_DIGITS)):
+        elif c == "_" and previous in ("letters", ")", "]") and (script := _ce_script(token, i, _CE_SUBSCRIPT)):
             out.append("_{%s}" % script[0])
             i, kind = script[1], "count"
         elif c == "^" and (script := _ce_script(token, i, _CE_CHARGE)):
@@ -383,7 +385,8 @@ def _ce(body: str) -> str:
             raise FormulaError(CE_ARROW_KIND.format(run.group()))
         elif body[i] == "$":
             math, i = _ce_dollar(body, i)
-            out.append((math, "number"))
+            # $n$ or $\frac{1}{2}$ is a coefficient; $+$ or $\rightarrow$, with no letter or digit, is not
+            out.append((math, "number" if re.search(r"[A-Za-z0-9]", re.sub(r"\\[A-Za-z]+", "", math)) else "math"))
         elif arrow:
             i, labels = arrow.end(), []
             while body[i:i + 1] == "[":
