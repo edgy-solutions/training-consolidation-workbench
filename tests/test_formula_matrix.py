@@ -713,3 +713,30 @@ def test_a_script_sits_as_far_from_the_outer_bar_as_from_a_single_bar(n, scripts
         return found[-1][0] - found[-2][1]
 
     assert clearance("Vmatrix") == pytest.approx(clearance("vmatrix"), abs=2)
+
+
+@pytest.mark.parametrize("unbraced,with_braces", [
+    (r"^\mathrm{T}", r"^{\mathrm{T}}"), (r"^\text{T}", r"^{\text{T}}"), (r"_\frac{1}{2}", r"_{\frac{1}{2}}"),
+    (r"_\frac {1} {2}", r"_{\frac{1}{2}}"), (r"^\sqrt[3]{x}", r"^{\sqrt[3]{x}}"),
+    (r"^\sqrt [3] {x}", r"^{\sqrt[3]{x}}"), (r"^\sqrt{x}", r"^{\sqrt{x}}"), (r"^\top {y}", r"^{\top} {y}"), (r"^\top{y}", r"^{\top}{y}"),
+])
+def test_a_command_in_an_unbraced_script_takes_its_arguments(unbraced, with_braces):
+    def picture_or_refusal(tex):
+        try:
+            return render_formula(tex)
+        except FormulaError as e:
+            return str(e)
+
+    matrix = braced(deck("(", ")", BODY))
+    assert picture_or_refusal(matrix + unbraced) == render_formula(matrix + with_braces)
+
+
+def test_a_command_without_arguments_leaves_the_next_group_in_the_suffix():
+    _, pieces = F._compose(F._clean(env("pmatrix", BODY, suffix=r"^\top {y}")))
+    assert [p.text for p in pieces if p.role == "suffix"] == ["{y}"]
+
+
+@pytest.mark.parametrize("suffix", [r"^\frac{1}", r"^\frac{1}{2", r"^\mathrm"])
+def test_a_script_command_short_of_an_argument_is_refused(suffix):
+    with pytest.raises(FormulaError):
+        render_formula(env("pmatrix", BODY, suffix=suffix))

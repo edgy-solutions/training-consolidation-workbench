@@ -39,7 +39,8 @@ After \\left and \\right, \\vert, \\lvert and \\rvert mean |; \\Vert, \\lVert an
 \\lbrack and \\rbrack mean \\{ \\} [ ]. One pair of braces may enclose a matrix, with or without that \\left ... \\right
 (the form a transposed or inverted deck matrix arrives in). One _ and one ^ right after a matrix, in either order,
 go on its delimiter piece, so they sit at the top and bottom corners; a matrix without delimiters then gets a piece
-with . on both sides. The argument is a {group}, one command or one character. Limits: MAX_ROWS rows, MAX_COLS
+with . on both sides. The argument is a {group}, one character or one command; a command takes its own arguments with
+it, as TeX counts them (^\\mathrm{T}, _\\frac{1}{2}, ^\\sqrt[3]{x}). Limits: MAX_ROWS rows, MAX_COLS
 columns.
 
 Refused with a message of their own: other environments (smallmatrix...), \\\\ outside an environment, & beside
@@ -375,6 +376,27 @@ def _unbrace(head, tail):
 
 # a script's argument when it is not a {group}: one command or one character
 _SCRIPT_ARGUMENT = re.compile(r"\\(?:[A-Za-z]+|.)|[^\\{}^_ ]")
+# the commands that take arguments, which go with them into a script; \sqrt also takes an optional [...] first
+_TWO_GROUPS = frozenset("frac dfrac tfrac binom overset underset stackrel".split())
+_ONE_GROUP = frozenset(("sqrt mathbb mathrm mathbf mathit mathsf mathtt mathcal mathfrak mathscr text textrm textit "
+                        "textbf textsf texttt operatorname overline underline hat bar vec tilde dot ddot widehat "
+                        "widetilde acute grave breve check").split())
+
+
+def _argument_end(text, m):
+    """Index after the unbraced script argument m matched at the start of text, its own arguments included; None when
+    a required one is missing or unbalanced."""
+    word, end = m.group(0)[1:], m.end()
+    if word == "sqrt":
+        rest = text[end:].lstrip(" ")
+        if rest.startswith("[") and "]" in rest:
+            end = len(text) - len(rest) + rest.index("]") + 1
+    for _ in range(2 if word in _TWO_GROUPS else 1 if word in _ONE_GROUP else 0):
+        group = _group(text, end)
+        if not group:
+            return None
+        end = group[1]
+    return end
 
 
 def _scripts(suffix):
@@ -392,9 +414,10 @@ def _scripts(suffix):
             argument, end = group
         else:
             m = _SCRIPT_ARGUMENT.match(rest)
-            if not m:
+            end = _argument_end(rest, m) if m else None
+            if end is None:
                 break
-            argument, end = m.group(0), m.end()
+            argument = rest[:end]
         if mark in found:
             raise FormulaError("A matrix takes one _ and one ^ at most.")
         found[mark] = argument
