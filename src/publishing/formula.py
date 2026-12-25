@@ -11,8 +11,10 @@ network. It covers fractions, roots, Greek letters, sub- and superscripts, accen
 A few LaTeX spellings mathtext lacks are rewritten to ones it draws, at draw time only (the stored link is
 never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\stackrel{a}{b} -> \\overset{a}{b};
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
-\\tag{n} -> a trailing \\quad(n). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
+\\tag{n} -> a trailing \\quad(n); \\ce{...} -> upright chemistry (see _ce). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
 l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
+\\mathop{X}\\limits, \\operatorname*{n} and \\int\\limits put scripts under and over (\\sum\\limits -> \\sum); bare \\mathop{X} -> {X},
+but a \\mathop name of two or more letters becomes \\operatorname.
 Spaces after ^ and _ are dropped, as TeX drops them (x^ {10} is x^{10}), except inside a \\text body,
 where mathtext draws them (_tighten).
 
@@ -29,13 +31,14 @@ starts a right-hand aligned cell is spaced as binary, as in TeX.
 
 Refused with a message of their own: other environments (matrix...), \\\\ outside an environment, & beside one,
 a second or nested environment, and an environment with nothing in any cell. Still refused with the parser's
-message: \\boxed, \\underbrace/\\overbrace, \\SI and \\ce.
+message: \\boxed, \\underbrace/\\overbrace and \\SI.
 
 An italic letter or an integral sign inks past the text's box, so a picture whose ink reaches an edge is saved
 again with a wider pad and cut around the ink (_save); every other picture is the plain tight save.
 """
 import io
 import re
+import threading
 from functools import lru_cache
 from typing import NamedTuple
 from urllib.parse import parse_qs, quote, urlparse
@@ -62,6 +65,14 @@ class FormulaError(ValueError):
 
 ONE_LINE = "One line only: insert each line of a multi-line formula as its own formula."
 STRAY_AMPERSAND = "An & next to an environment belongs inside it, in one of its cells."
+CE_GROUP = r"\ce needs a formula in braces, such as \ce{H2O}."
+CE_DOLLAR = r"A $ in \ce has no closing $."
+CE_BOND = r"A bond inside \ce, such as - or =, isn't drawn yet."
+CE_CHAR = r"Can't draw this \ce: {} isn't drawn there."  # .format(the character)
+CE_ARROW = r"An arrow in \ce takes at most two labels, as in ->[above][below]."
+CE_SPACE = r"Put a space on each side of an arrow or a + in \ce, as in \ce{A + B -> C}."
+CE_ARROW_KIND = r"Can't draw this arrow in \ce: {}. The arrows drawn are ->, <-, <-> and <=>."  # .format(arrow)
+TEXT_MATH = r"Put \ce outside \text, as in \text{water } \ce{H2O}."
 _AMPERSAND = re.compile(r"(?<!\\)&")  # \& is a printed ampersand
 _ENV_WORD = re.compile(r"\\(?:begin|end)(?![A-Za-z])")
 
@@ -93,9 +104,23 @@ def _clean(tex: str) -> str:
         if "\n" in tex or "\\\\" in tex:
             raise FormulaError(ONE_LINE)
         # a one-line formula keeps a plain & as text, as before environments were drawn ("R & D")
-    if "$" in tex:
+    if "$" in _outside_ce(tex):
         raise FormulaError("Leave out the $ signs inside the formula.")
     return tex
+
+
+def _outside_ce(tex: str) -> str:
+    r"""tex with every \ce{...} group cut out: inside one, $...$ is typed math and _ce reads it."""
+    out, pos = [], 0
+    for m in _WORD.finditer(tex):
+        before = tex[:m.start()]
+        is_command = (len(before) - len(before.rstrip("\\"))) % 2 == 0  # not the second half of a \\
+        group = _group(tex, m.end()) if m.group(1) == "ce" and is_command and m.start() >= pos else None
+        if group:
+            out.append(tex[pos:m.start()])
+            pos = group[1]
+    out.append(tex[pos:])
+    return "".join(out)
 
 
 def _message(e: Exception) -> str:
@@ -147,6 +172,114 @@ def _gap(out: list, tex: str, pos: int) -> str:
     return " " if tex[pos:pos + 1].isalpha() and _ENDS_IN_COMMAND.search("".join(out)) else ""
 
 
+# mathtext's own: it puts the scripts of these under and over without being asked
+_OVERUNDER = frozenset("sum prod coprod bigcap bigcup bigsqcup bigvee bigwedge bigodot bigotimes bigoplus biguplus "
+                       "lim liminf limsup sup max min".split())
+_LIMITS = re.compile(r" *\\limits(?![A-Za-z]) *")
+_SCRIPT_ARG = re.compile(r"\\[A-Za-z]+|[^ {}\\^_]")  # a script's argument without braces
+# the command words that take arguments, by how many braced ones (\\sqrt also an optional [...] first)
+_TWO_ARGS = frozenset("frac dfrac tfrac binom overset underset stackrel".split())
+_ONE_ARG = frozenset("sqrt mathbb mathrm mathbf mathit mathsf mathtt mathcal mathfrak mathscr text textrm textit textbf "
+                     "textsf texttt operatorname overline underline hat bar vec tilde dot ddot widehat widetilde acute "
+                     "grave breve check".split())
+_OPTIONAL_ARG = re.compile(r" *\[[^\]]*\]")
+# a \mathop body that begins as a function's name: two or more letters, alone, braced or in \mathrm
+_NAME = re.compile(r"(?:(?:\\mathrm *)?\{([A-Za-z]{2,})\}|([A-Za-z]{2,}))")
+
+
+def _argument_end(s: str, word: str, i: int):
+    """The index after the arguments of the command word ending at s[i]; None if a required one is missing."""
+    if word == "sqrt":
+        option = _OPTIONAL_ARG.match(s, i)
+        i = option.end() if option else i
+    for _ in range(2 if word in _TWO_ARGS else 1 if word in _ONE_ARG else 0):
+        group = _group(s, i)
+        if not group:
+            return None
+        i = group[1]
+    return i
+
+
+def _scripts(s: str, i: int):
+    """(sub or None, sup or None, index after) of at most one _ and one ^ from s[i]; None if one lacks an argument."""
+    found, end = {}, i
+    while True:
+        while s[i:i + 1] == " ":
+            i += 1
+        mark = s[i:i + 1]
+        if mark not in ("_", "^"):
+            return found.get("_"), found.get("^"), end
+        if mark in found:
+            raise FormulaError("A limit takes one _ and one ^ at most.")
+        i += 1
+        while s[i:i + 1] == " ":
+            i += 1
+        group = _group(s, i)
+        if group:
+            found[mark], end = group
+        else:
+            arg = _SCRIPT_ARG.match(s, i)
+            if not arg:
+                return None
+            end = _argument_end(s, arg.group(0)[1:], arg.end()) if arg.group(0)[0] == "\\" else arg.end()
+            if end is None:
+                return None
+            found[mark] = s[i:end]
+        i = end
+
+
+def _name(body: str):
+    """(\\operatorname{L}, its scripts as _{sub}^{sup}) when a \\mathop body is a name L; None otherwise."""
+    body = body.strip(" ")
+    name = _NAME.match(body)
+    scripts = _scripts(body, name.end()) if name else None
+    if scripts is None or scripts[2] != len(body):
+        return None
+    tail = "".join("%s{%s}" % (mark, _rewrite(arg)) for mark, arg in zip("_^", scripts) if arg is not None)
+    return "\\operatorname{%s}" % (name.group(1) or name.group(2)), tail
+
+
+def _operator(word: str, tex: str, end: int):
+    """(replacement, index after) for the command word ending at tex[end] when it is a \\mathop, an \\operatorname*
+    or has \\limits after it; None when none of those applies or can be read."""
+    star = word == "operatorname" and tex[end:end + 1] == "*"
+    if word in ("mathop", "operatorname"):
+        group = _group(tex, end + star)
+        if not group:
+            return None
+        body, at = group
+        name = _name(body) if word == "mathop" else None
+        limits = _LIMITS.match(tex, at)
+        if not limits and not star:
+            if word != "mathop":
+                return None
+            if name:
+                operator, tail = name
+                return ("{%s}" % (operator + tail) if tail else operator), at
+            return "{%s}" % _rewrite(body), at
+    else:
+        limits = _LIMITS.match(tex, end)
+        if not limits:
+            return None
+        if word in _OVERUNDER:  # mathtext needs no \\limits here, and reads the scripts itself
+            return "\\" + word + _gap(["\\" + word], tex, limits.end()), limits.end()
+    scripts = _scripts(tex, limits.end() if limits else at)
+    if scripts is None:
+        return None
+    sub, sup, after = scripts
+    if word == "mathop":
+        x = "".join(name) if name else _rewrite(body)
+    elif word == "operatorname":
+        x = "\\operatorname{%s}" % _rewrite(body)
+    else:
+        x = "\\" + _RENAME.get(word, word)
+    if sup is not None:
+        x = "\\overset{%s}{%s}" % (_rewrite(sup), x)
+    if sub is not None:
+        x = "\\underset{%s}{%s}" % (_rewrite(sub), x)
+    return ("{%s}" % x if sub is None and sup is None else x), after
+
+
 def _rewrite(tex: str) -> str:
     """Rewrite the simple LaTeX spellings mathtext lacks into ones it draws; anything unclear is left for mathtext to report."""
     out, tags, pos = [], [], 0
@@ -160,7 +293,11 @@ def _rewrite(tex: str) -> str:
         first = _group(tex, end)
         second = _group(tex, first[1]) if first else None
         pos = end
-        if word in _RENAME:
+        operator = _operator(word, tex, end)
+        if operator:
+            out.append(operator[0])
+            pos = operator[1]
+        elif word in _RENAME:
             out.append("\\" + _RENAME[word])
         elif word in _DROP:
             pass  # what follows a dropped word is never a letter, so nothing can join
@@ -174,6 +311,15 @@ def _rewrite(tex: str) -> str:
         elif word == "textcolor" and second:
             out.append("{" + _rewrite(second[0]) + "}")  # braces keep a script's argument whole
             pos = second[1]
+        elif word == "text" and first and (pieces := _text_pieces(first[0])):
+            # braced, so that a script or an accent before the \text takes every piece
+            out.append("{%s}" % "".join(_rewrite(p) if math else "\\text{%s}" % _rewrite(p) for p, math in pieces if p))
+            pos = first[1]
+        elif word == "ce" and first:
+            out.append("{" + _rewrite(_ce(first[0])) + "}")  # braces keep it one group after ^ or _
+            pos = first[1]
+        elif word == "ce":
+            raise FormulaError(CE_GROUP)
         elif word == "stackrel" and second:
             out.append("\\overset{%s}{%s}" % (_rewrite(first[0]), _rewrite(second[0])))
             pos = second[1]
@@ -186,6 +332,218 @@ def _rewrite(tex: str) -> str:
     result = "".join(out)
     if tags:
         result = f"{result.rstrip()} \\quad({tags[-1]})"
+    return result
+
+
+_IN_TEXT = ("ce",)  # commands that draw math: inside a \text, mathtext would print their rewrite as letters
+
+
+def _text_pieces(body: str):
+    r"""[(source, is_math)] of a \text body, split around each _IN_TEXT command at its top level, so the command is
+    drawn between two \text pieces; None when there is none. One nested deeper in braces is refused with TEXT_MATH."""
+    pieces, pos = [], 0
+    for m in _WORD.finditer(body):
+        before = body[:m.start()]
+        if m.group(1) not in _IN_TEXT or (len(before) - len(before.rstrip("\\"))) % 2 or m.start() < pos:
+            continue  # another word, an escaped one, or one inside a group already taken
+        group = _group(body, m.end())
+        if not group:
+            continue  # left for _rewrite, which refuses it with the command's own message
+        plain = re.sub(r"\\.", "", body[pos:m.start()])  # escaped braces are printed, not groups
+        if plain.count("{") != plain.count("}"):
+            raise FormulaError(TEXT_MATH)
+        pieces += [(body[pos:m.start()], False), (body[m.start():group[1]], True)]
+        pos = group[1]
+    if not pieces:
+        return None
+    return pieces + [(body[pos:], False)]
+
+
+# ---- mhchem's \ce: the common subset, turned into mathtext ----------------------------------------------------
+
+_CE_ARROWS = {"<->": r"\leftrightarrow", "<=>": r"\rightleftharpoons", "->": r"\rightarrow", "<-": r"\leftarrow"}
+_CE_ARROW_AT = re.compile("|".join(map(re.escape, _CE_ARROWS)))  # the three-character arrows come first
+_CE_ARROW_RUN = re.compile(r"(?=[<=>-]*[<>])[<=>-]{2,}")  # an arrow-like run, such as <--> or <=>>, drawn or not
+_CE_VARIABLE = re.compile(r"[a-uw-z]")  # a lone lower-case letter other than v (a precipitate): n in n H2O
+_CE_WORDS = {"+": "+", "=": "=", "v": r"\downarrow", "^": r"\uparrow"}  # tokens that stand alone
+_CE_STATES = ("(aq)", "(s)", "(l)", "(g)", "(sln)")
+_CE_NUMBER = re.compile(r"\d+(?:[./]\d+)*")
+# a leading number is a coefficient before a letter or (, with any isotope scripts in between
+_CE_COEFFICIENT = re.compile(r"(?=[./]*\d)[\d./]+(?=(?:[\^_](?:\{[^{}]*\}|\d+))*[A-Za-z(])")
+_CE_LETTERS = re.compile(r"[A-Za-z]+")
+_CE_SUBSCRIPT = re.compile(r"\d+|[a-z]")  # after _: a count, or one letter, as in (CH2)_n
+_CE_DIGITS = re.compile(r"\d+")
+_CE_CHARGE = re.compile(r"[\d+-]+")
+# a charge: a run of + or - at the end of the token, or just before its state, as in Na+(aq)
+_CE_SIGNS = re.compile(r"[+-]+(?=(?:%s)?$)" % "|".join(map(re.escape, _CE_STATES)))
+_CE_COMMAND = re.compile(r"\\[A-Za-z]+")
+_CE_BONDED = re.compile(r"[A-Za-z0-9()\[\]{}\\]")  # what stands on both sides of a bond
+
+
+def _ce_dollar(s: str, i: int):
+    """(content, index after the closing $) of the $...$ starting at s[i]."""
+    j = i + 1
+    while j < len(s):
+        if s[j] == "\\":
+            j += 2
+            continue
+        if s[j] == "$":
+            return s[i + 1:j], j + 1
+        j += 1
+    raise FormulaError(CE_DOLLAR)
+
+
+def _ce_bracket(s: str, i: int):
+    """(content, index after the closing bracket) of the arrow label [...] starting at s[i]."""
+    depth, j = 0, i
+    while j < len(s):
+        if s[j] == "\\":
+            j += 2
+            continue
+        if s[j] == "$":
+            j = _ce_dollar(s, j)[1]
+            continue
+        depth += (s[j] == "[") - (s[j] == "]")
+        if depth == 0:
+            return s[i + 1:j], j + 1
+        j += 1
+    raise FormulaError(CE_ARROW)
+
+
+def _ce_label(label: str) -> str:
+    label = label.strip()
+    if not label:
+        return ""
+    if label.startswith("$"):
+        math, end = _ce_dollar(label, 0)
+        if end == len(label):
+            return math
+    return _ce(label)
+
+
+def _ce_script(token: str, i: int, plain: re.Pattern):
+    """(content, index after) of the ^ or _ argument at token[i]: a {...} as typed, or a run matching plain; None."""
+    if token[i + 1:i + 2] == "{":
+        return _group(token, i + 1)
+    m = plain.match(token, i + 1)
+    return (m.group(), m.end()) if m else None
+
+
+def _ce_species(token: str) -> str:
+    """One species, read left to right."""
+    if _CE_NUMBER.fullmatch(token):
+        return token
+    out, i, n = [], 0, len(token)
+
+    def coefficient(i):
+        m = _CE_COEFFICIENT.match(token, i)
+        if not m:
+            return i
+        out.append(m.group() + r"\,")
+        return m.end()
+
+    i = coefficient(i)
+    isotope = ""
+    while i < n and token[i] in "^_":
+        script = _ce_script(token, i, _CE_DIGITS)
+        if not script:
+            break
+        isotope += "%s{%s}" % (token[i], script[0])
+        i = script[1]
+    if isotope:
+        out.append("{}" + isotope)
+    previous = None  # "letters", "count", ")" or "]": what a count, a charge or a . may follow
+    while i < n:
+        c, kind = token[i], None
+        letters, command = _CE_LETTERS.match(token, i), _CE_COMMAND.match(token, i)
+        if token[i:] in _CE_STATES:
+            out.append(r"\mathrm{%s}" % token[i:])
+            i = n
+        elif letters:
+            out.append(r"\mathrm{%s}" % letters.group())
+            i, kind = letters.end(), "letters"
+        elif command:
+            out.append(command.group())
+            i = command.end()
+        elif _CE_DIGITS.match(token, i) and previous in ("letters", ")", "]"):
+            count = _CE_DIGITS.match(token, i)
+            out.append("_{%s}" % count.group())
+            i, kind = count.end(), "count"
+        elif c in "()[]":
+            out.append(c)
+            i, kind = i + 1, c
+        elif c == "_" and previous in ("letters", ")", "]") and (script := _ce_script(token, i, _CE_SUBSCRIPT)):
+            out.append("_{%s}" % script[0])
+            i, kind = script[1], "count"
+        elif c == "^" and (script := _ce_script(token, i, _CE_CHARGE)):
+            out.append("^{%s}" % script[0])
+            i = script[1]
+        elif c in "+-" and previous and (signs := _CE_SIGNS.match(token, i)):
+            out.append("^{%s}" % signs.group())
+            i = signs.end()
+        elif c == "*" or (c == "." and previous in ("letters", "count", ")", "]")
+                          and re.match(r"[A-Za-z0-9]", token[i + 1:i + 2])):
+            out.append(r"\cdot")
+            i = coefficient(i + 1)
+        elif c in "-=#" and _CE_BONDED.match(token[i - 1:i]) and _CE_BONDED.match(token[i + 1:i + 2]):
+            raise FormulaError(CE_BOND)
+        elif c == "+":
+            raise FormulaError(CE_SPACE)  # a + inside a token, as in 2H2+O2
+        else:
+            raise FormulaError(CE_CHAR.format(c))
+        previous = kind
+    return "".join(out)
+
+
+def _ce(body: str) -> str:
+    r"""The mathtext for the body of a \ce{...}; FormulaError for what isn't drawn."""
+    out, i, n = [], 0, len(body)  # out holds (mathtext, kind): a "number" before a "species" gets a thin space
+    while i < n:
+        arrow, run = _CE_ARROW_AT.match(body, i), _CE_ARROW_RUN.match(body, i)
+        if body[i].isspace():
+            i += 1
+        elif run and run.group() not in _CE_ARROWS:
+            raise FormulaError(CE_ARROW_KIND.format(run.group()))
+        elif body[i] == "$":
+            math, i = _ce_dollar(body, i)
+            # $n$ or $\frac{1}{2}$ is a coefficient; $+$ or $\rightarrow$, with no letter or digit, is not
+            out.append((math, "number" if re.search(r"[A-Za-z0-9]", re.sub(r"\\[A-Za-z]+", "", math)) else "math"))
+        elif arrow:
+            i, labels = arrow.end(), []
+            while body[i:i + 1] == "[":
+                if len(labels) == 2:
+                    raise FormulaError(CE_ARROW)
+                label, i = _ce_bracket(body, i)
+                labels.append(_ce_label(label))
+            if i < n and not body[i].isspace():
+                raise FormulaError(CE_SPACE)
+            drawn = _CE_ARROWS[arrow.group()]
+            above, below = (labels + ["", ""])[:2]
+            if above:
+                drawn = r"\overset{%s}{%s}" % (above, drawn)
+            if below:
+                drawn = r"\underset{%s}{%s}" % (below, drawn)
+            out.append((drawn, "arrow"))
+        else:
+            j = i
+            while j < n and not body[j].isspace() and body[j] != "$":
+                j += 1
+            token, i = body[i:j], j
+            if _CE_ARROW_AT.search(token):
+                raise FormulaError(CE_SPACE)
+            if token in _CE_WORDS:
+                out.append((_CE_WORDS[token], "word"))
+            elif _CE_NUMBER.fullmatch(token) or _CE_VARIABLE.fullmatch(token):
+                out.append((_ce_species(token), "number"))  # a coefficient typed apart from its species: 2 H2O, n H2O
+            else:
+                out.append((_ce_species(token), "species"))
+    result = ""
+    for k, (drawn, kind) in enumerate(out):
+        if k:
+            result += r"\," if out[k - 1][1] == "number" and kind == "species" else " "
+        result += drawn
+    if not result:
+        raise FormulaError(CE_GROUP)
     return result
 
 
@@ -232,9 +590,30 @@ def _save(fig) -> bytes:
     return buf.getvalue()
 
 
+# matplotlib has one mathtext parser for the whole process, and the PNG route runs on a thread pool. Every parse here
+# holds this lock, with the reset before it, so one request can neither clear another's flag mid-parse nor share the
+# parser with it. Reentrant, so code that holds it may still call _measure.
+_PARSER = threading.RLock()
+
+
+def _fresh_parser():
+    """Clear the flag that matplotlib's one shared mathtext parser leaves set when a parse fails.
+
+    The parser sets _needs_space_after_subsuper on an operator such as \\log followed by _ or ^, and clears it only
+    when a parse succeeds. After a refused formula (\\log_ for one), the next formula drawn would gain a thin space
+    after its first script, and _render's cache would keep that picture. Called before every parse here, under
+    _PARSER.
+    """
+    from matplotlib.mathtext import MathTextParser
+
+    if MathTextParser._parser is not None:
+        MathTextParser._parser._needs_space_after_subsuper = False
+
+
 @lru_cache(maxsize=256)
 def _render(tex: str) -> bytes:
-    with rc_context({"mathtext.fontset": "cm"}):
+    with _PARSER, rc_context({"mathtext.fontset": "cm"}):
+        _fresh_parser()
         fig = Figure()
         fig.text(0, 0, f"${tex}$", fontsize=FONT_SIZE, color=COLOR)
         return _save(fig)
@@ -384,7 +763,8 @@ def _measure(tex):
     from matplotlib.font_manager import FontProperties
     from matplotlib.mathtext import MathTextParser
 
-    with rc_context({"mathtext.fontset": "cm"}):
+    with _PARSER, rc_context({"mathtext.fontset": "cm"}):
+        _fresh_parser()
         w, h, d, _, _ = MathTextParser("path").parse(f"${tex}$", dpi=DPI, prop=FontProperties(size=FONT_SIZE))
     k = 72.0 / DPI
     return (w * k, (h - d) * k, d * k)
@@ -489,7 +869,8 @@ def _figure(pieces):
 @lru_cache(maxsize=256)
 def _render_environment(tex: str) -> bytes:
     _, pieces = _compose(tex)
-    with rc_context({"mathtext.fontset": "cm"}):
+    with _PARSER, rc_context({"mathtext.fontset": "cm"}):
+        _fresh_parser()
         return _save(_figure(pieces))
 
 

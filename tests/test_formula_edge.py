@@ -65,3 +65,10 @@ def test_a_recut_picture_keeps_its_dpi(tex):
     png = render_formula(tex)
     assert png != saved(tex, 0.04)  # it was re-cut
     assert tuple(round(d) for d in Image.open(io.BytesIO(png)).info["dpi"]) == (F.DPI, F.DPI)
+
+
+@pytest.mark.parametrize("tex", [r"\,", r"\quad", r"\phantom{x}"])
+def test_a_formula_with_no_ink_still_draws(tex):
+    png = render_formula(tex)
+    assert Image.open(io.BytesIO(png)).getchannel("A").getbbox() is None
+    assert png == saved(tex, 0.04)
