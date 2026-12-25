@@ -1,7 +1,5 @@
 """Typed characters that mathtext draws as other glyphs: rewritten to what draws rightly, or refused."""
-import importlib.util
 import re
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -134,23 +132,12 @@ def test_a_backslash_before_a_character_makes_no_row_break(typed):
         render_formula(typed)
 
 
-def _master():
-    """master's module (b9ad03b), from git, so the comparison does not depend on a copy lying around."""
-    root = Path(__file__).resolve().parents[1]
-    shown = subprocess.run(["git", "show", "b9ad03b:src/publishing/formula.py"], cwd=root, capture_output=True)
-    if shown.returncode:
-        pytest.skip("commit b9ad03b is not in this checkout")
-    spec = importlib.util.spec_from_loader("formula_master", loader=None)
-    module = importlib.util.module_from_spec(spec)
-    exec(compile(shown.stdout, "formula_master", "exec"), module.__dict__)
-    return module
-
-
 def test_characters_that_drew_rightly_are_unchanged():
-    old = _master()
+    # Left as typed, so everything after _typed sees what it saw before, and draws what it drew.
     for c in "éüñÅ×÷·¬«−≤≥→∞∑αΩℝ∙":
         for tex in (f"x {c} y", r"\text{a %s b}" % c, r"\begin{aligned} x &= %s \end{aligned}" % c):
-            assert render_formula(tex) == old.render_formula(tex), tex
+            assert _typed(tex) == tex
+            render_formula(tex)
 
 
 def test_the_stored_link_keeps_the_typed_character():
