@@ -13,6 +13,7 @@ from src.publishing.formula import (
     SUBSTACK_ROWS,
     SUBSTACK_TEXT,
     STRUT,
+    TEXT_BREAK,
     FormulaError,
     _measure,
     _rewrite,
@@ -192,3 +193,32 @@ def test_little_blank_between_a_stack_and_the_fraction_bar_under_it():
     found, _ = bands(r"\frac{\sum_{\substack{a\\b}} x}{y}")
     assert len(found) == 5  # the sum, a, b, the bar, y
     assert found[3][0] - found[2][1] <= 25
+
+
+@pytest.mark.parametrize("tex", [
+    r"\substack{\text{a\\b}\\c}",  # mathtext drew the \\ in the text as a quote mark
+    r"\sum_{\substack{\text{a\\b} \\ c}} x",
+    r"\substack{\text {a\\b}}",
+    r"\begin{aligned} a &= \text{x\\y} \end{aligned}",  # refused before too, with the parser's message
+    r"\begin{cases} \text{a\\b} & x \end{cases}",
+])
+def test_a_row_break_inside_text_is_refused(tex):
+    with pytest.raises(FormulaError, match=f"^{re.escape(TEXT_BREAK)}$"):
+        render_formula(tex)
+
+
+@pytest.mark.parametrize("tex", [r"\substack{\text{a}\\b}", r"\begin{aligned} a &= \text{x} \\ b &= y \end{aligned}"])
+def test_a_row_break_beside_text_still_draws(tex):
+    assert render_formula(tex).startswith(b"\x89PNG")
+
+
+@pytest.mark.parametrize("tex", [
+    r"\mathop{X}\limits_{\substack{a\\b}}",
+    r"\int\limits_{\substack{a\\b}}^{1}",
+    r"\operatorname*{argmax}_{\substack{i<n\\j<m}} f",
+    r"\sum\limits_{\substack{i\\j}} x",
+])
+def test_a_stack_under_a_limits_operator_keeps_its_struts(tex):
+    assert _rewrite(tex).count(r"\substack{" + STRUT) == 1
+    assert _rewrite(tex).count(STRUT) == 2
+    assert render_formula(tex).startswith(b"\x89PNG")
