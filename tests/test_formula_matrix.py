@@ -511,15 +511,24 @@ def test_one_pair_of_braces_changes_nothing(inside, scripts):
     # a prime after a matrix goes to its corner, as ^{\prime} does, not to mid-height
     ("'", r"^{\prime}"), (" ''", r"^{\prime\prime}"), ("'^{2}", r"^{\prime 2}"), ("'_{x}", r"_{x}^{\prime}"),
     ("'^\\mathrm{T}", r"^{\prime \mathrm{T}}"),
+    # a prime after the subscript goes to the corner too; drawn as text, it would be φ before a script
+    ("_{ij}'^{2}", "'_{ij}^{2}"), ("_{x} ' ^T", "'_{x}^T"), ("_{ij}'", "'_{ij}"),
 ])
 @pytest.mark.parametrize("kind", ["matrix", "pmatrix", "Vmatrix"])
 def test_scripts_are_the_same_however_they_are_typed(kind, a, b):
     assert render_formula(env(kind, BODY, suffix=a)) == render_formula(env(kind, BODY, suffix=b))
 
 
-def test_a_prime_and_a_second_superscript_are_refused():
+@pytest.mark.parametrize("suffix", ["'^{2}^{3}", "^{2}'_{x}", "^{2}'", "'_{x}'"])
+def test_a_double_superscript_is_refused(suffix):
+    # TeX's double superscript: primes after a ^, or a second run of them
     with pytest.raises(FormulaError, match="^A matrix takes one _ and one \\^ at most\\.$"):
-        render_formula(env("pmatrix", BODY, suffix="'^{2}^{3}"))
+        render_formula(env("pmatrix", BODY, suffix=suffix))
+
+
+def test_a_script_after_the_matrix_scripts_stays_in_the_suffix():
+    _, pieces = F._compose(F._clean(env("pmatrix", BODY, suffix="^{2} f'")))
+    assert [p.text for p in pieces if p.role == "suffix"] == ["f'"]
 
 
 def test_a_script_takes_one_character_and_the_rest_stays_the_suffix():

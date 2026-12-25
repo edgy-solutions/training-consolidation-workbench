@@ -973,13 +973,18 @@ _MATRIX_SCRIPT_ARG = re.compile(r"\\(?:[A-Za-z]+|.)|[^\\{}^_ ]")
 def _matrix_scripts(suffix):
     """({"_" or "^": argument}, the rest) of the scripts a matrix's suffix starts with.
 
-    Primes right after the matrix are its superscript, before any ^ argument, as in TeX: '^{2} is ^{\\prime 2}.
+    Primes among the scripts are the superscript, before any ^ argument, as in TeX: '^{2} and _{ij}'^{2} put
+    ^{\\prime 2} at the corner. Primes after a ^, or a second run of them, are a double superscript and refused.
     A script without a whole argument stays in the rest, for mathtext to report."""
-    rest = suffix.lstrip(" ")
-    primes = len(rest) - len(rest.lstrip("'"))
-    found, pos = {}, len(suffix) - len(rest) + primes
+    found, pos, primes = {}, 0, 0
     while True:
         rest = suffix[pos:].lstrip(" ")
+        run = len(rest) - len(rest.lstrip("'"))
+        if run:
+            if primes or "^" in found:
+                raise FormulaError("A matrix takes one _ and one ^ at most.")
+            primes, pos = run, len(suffix) - len(rest) + run
+            continue
         if not rest.startswith(("_", "^")):
             break
         mark, rest = rest[0], rest[1:].lstrip(" ")
