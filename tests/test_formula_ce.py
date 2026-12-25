@@ -3,8 +3,8 @@ import re
 
 import pytest
 
-from src.publishing.formula import (CE_ARROW, CE_BOND, CE_CHAR, CE_DOLLAR, CE_GROUP, CE_SPACE, FormulaError, _ce,
-                                    _rewrite, formula_link, render_formula, texs_from_ref)
+from src.publishing.formula import (CE_ARROW, CE_ARROW_KIND, CE_BOND, CE_CHAR, CE_DOLLAR, CE_GROUP, CE_SPACE, TEXT_MATH,
+                                    FormulaError, _ce, _rewrite, formula_link, render_formula, texs_from_ref)
 
 
 @pytest.mark.parametrize("tex,same_as", [
@@ -36,7 +36,22 @@ from src.publishing.formula import (CE_ARROW, CE_BOND, CE_CHAR, CE_DOLLAR, CE_GR
     (r"\ce{CO2 ^}", r"\mathrm{CO}_{2} \uparrow"),
     (r"\ce{AgCl v}", r"\mathrm{AgCl} \downarrow"),
     (r"x^\ce{H2}", r"x^{\mathrm{H}_{2}}"),
-    (r"\ce{$n$ H2O}", r"n \mathrm{H}_{2}\mathrm{O}"),
+    (r"\ce{$n$ H2O}", r"n\,\mathrm{H}_{2}\mathrm{O}"),
+    (r"\ce{2 H2 + O2 -> 2 H2O}", r"\ce{2H2 + O2 -> 2H2O}"),
+    (r"\ce{1/2 H2O}", r"1/2\,\mathrm{H}_{2}\mathrm{O}"),
+    (r"\ce{1.5 O2}", r"1.5\,\mathrm{O}_{2}"),
+    (r"\ce{n H2O}", r"\mathrm{n}\,\mathrm{H}_{2}\mathrm{O}"),
+    (r"\ce{H_2O}", r"\ce{H2O}"),
+    (r"\ce{C_6H_{12}O_6}", r"\ce{C6H12O6}"),
+    (r"\ce{SO_4^2-}", r"\ce{SO4^2-}"),
+    (r"\ce{KCr(SO4)2.12H2O}", r"\mathrm{KCr}(\mathrm{SO}_{4})_{2}\cdot12\,\mathrm{H}_{2}\mathrm{O}"),
+    (r"\ce{Mg(OH).H2O}", r"\mathrm{Mg}(\mathrm{OH})\cdot\mathrm{H}_{2}\mathrm{O}"),
+    (r"\ce{[Cu].H2O}", r"[\mathrm{Cu}]\cdot\mathrm{H}_{2}\mathrm{O}"),
+    (r"\ce{A ->[[Pt]] B}", r"\mathrm{A} \overset{[\mathrm{Pt}]}{\rightarrow} \mathrm{B}"),
+    (r"\ce{A ->[$x]$] B}", r"\mathrm{A} \overset{x]}{\rightarrow} \mathrm{B}"),
+    (r"\ce{A ->[$k$ H2O] B}", r"\mathrm{A} \overset{k\,\mathrm{H}_{2}\mathrm{O}}{\rightarrow} \mathrm{B}"),
+    (r"\text{water \ce{H2O}}", r"\text{water }{\mathrm{H}_{2}\mathrm{O}}"),
+    (r"\text{a \ce{H2O} b \ce{O2}}", r"\text{a }{\mathrm{H}_{2}\mathrm{O}}\text{ b }{\mathrm{O}_{2}}"),
     (r"\ce{1/2O2}", r"1/2\,\mathrm{O}_{2}"),
     (r"\ce{ H2O }", r"\mathrm{H}_{2}\mathrm{O}"),
 ])
@@ -88,6 +103,18 @@ def test_ce_beside_other_text_is_one_group():
     assert _rewrite(r"\Delta H = \ce{H2O}") == r"\Delta H = {\mathrm{H}_{2}\mathrm{O}}"
 
 
+def test_a_ce_inside_text_is_drawn_between_two_text_pieces():
+    assert _rewrite(r"\text{a \ce{H2O} b}") == r"\text{a }{\mathrm{H}_{2}\mathrm{O}}\text{ b}"
+    assert _rewrite(r"\text{\ce{H2O}}") == r"{\mathrm{H}_{2}\mathrm{O}}"
+    assert _rewrite(r"\text{a b}") == r"\text{a b}"
+    assert _rewrite(r"\text{a \le \ce{H2}}") == r"\text{a \leq }{\mathrm{H}_{2}}"  # the text is rewritten as before
+
+
+def test_an_escaped_dollar_inside_math_in_ce_is_kept():
+    assert _ce(r"$a\$$ H2O") == r"a\$\,\mathrm{H}_{2}\mathrm{O}"
+    assert render_formula(r"\ce{$a\$$ H2O}").startswith(b"\x89PNG")
+
+
 def test_math_inside_ce_gets_the_usual_renames():
     assert _rewrite(r"\ce{$a \le b$}") == r"{a \leq b}"
 
@@ -104,7 +131,8 @@ def test_math_inside_ce_gets_the_usual_renames():
     (r"\ce{CH#CH}", CE_BOND),
     (r"\ce{A|B}", CE_CHAR.format("|")),
     (r"\ce{A & B}", CE_CHAR.format("&")),
-    (r"\ce{H_2}", CE_CHAR.format("_")),
+    (r"\ce{H_}", CE_CHAR.format("_")),
+    (r"\ce{_H}", CE_CHAR.format("_")),
     (r"\ce{{H}}", CE_CHAR.format("{")),
     (r"\ce{A ->[a][b][c] B}", CE_ARROW),
     (r"\ce{A ->[a B}", CE_ARROW),
@@ -113,7 +141,15 @@ def test_math_inside_ce_gets_the_usual_renames():
     (r"\ce{A-> B}", CE_SPACE),
     (r"\ce{A ->[x]B}", CE_SPACE),
     (r"\ce{A<=>B}", CE_SPACE),
-    (r"\ce{Na+-(aq)x}", CE_CHAR.format("+")),
+    (r"\ce{A!B}", CE_CHAR.format("!")),
+    (r"\ce{10^{-3}}", CE_CHAR.format("1")),
+    (r"\ce{2H2+O2 -> 2H2O}", CE_SPACE),
+    (r"\ce{A <--> B}", CE_ARROW_KIND.format("<-->")),
+    (r"\ce{A <=>> B}", CE_ARROW_KIND.format("<=>>")),
+    (r"\ce{A <<=> B}", CE_ARROW_KIND.format("<<=>")),
+    (r"\text{a {\ce{H2O}}}", TEXT_MATH),
+    (r"\begin{aligned} a &= b \\ce{$x$} \end{aligned}", "Leave out the $ signs inside the formula."),
+    (r"\ce{Na+-(aq)x}", CE_SPACE),
     (r"$x$ + \ce{H2O}", "Leave out the $ signs inside the formula."),
 ])
 def test_refusals(tex, says):
