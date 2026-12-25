@@ -28,7 +28,9 @@ MPS2 = r"{9.81\,\mathrm{m}\,\mathrm{s}^{-2}}"
     (r"\si{\metre\tothe{4}}", r"{\mathrm{m}^{4}}"),
     (r"\si{\per\cubic\metre}", r"{\mathrm{m}^{-3}}"),
     (r"\si{J.mol^{-1}.K^{-1}}", r"{\mathrm{J}\,\mathrm{mol}^{-1}\,\mathrm{K}^{-1}}"),
-    (r"\SI{45}{\degree}", r"{45\,^{\circ}}"),
+    (r"\SI{45}{\degree}", r"{45^{\circ}}"),  # set against the number, as siunitx does
+    (r"\qty{3}{\arcminute}", r"{3^{\prime}}"),
+    (r"\SI{20}{\degreeCelsius}", r"{20\,{}^{\circ}\mathrm{C}}"),  # but a degree Celsius keeps its space
     (r"\si{\square\degree}", r"{{^{\circ}}^{2}}"),
     (r"\si{\arcminute\arcsecond}", r"{^{\prime}\,^{\prime\prime}}"),
 ])

@@ -11,9 +11,9 @@ network. It covers fractions, roots, Greek letters, sub- and superscripts, accen
 A few LaTeX spellings mathtext lacks are rewritten to ones it draws, at draw time only (the stored link is
 never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\stackrel{a}{b} -> \\overset{a}{b};
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
-\\tag{n} -> a trailing \\quad(n); siunitx's \\num, \\si, \\unit,
-\\SI and \\qty -> the number and unit they stand for (_siunitx). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
-l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
+\\tag{n} -> a trailing \\quad(n); siunitx's \\num, \\si, \\unit, \\SI and \\qty -> the number and unit they stand for
+(_siunitx). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their l/r forms), \\label, \\nonumber,
+\\color, and \\textcolor{c}{x} -> x.
 Spaces after ^ and _ are dropped, as TeX drops them (x^ {10} is x^{10}), except inside a \\text body,
 where mathtext draws them (_tighten).
 
@@ -335,7 +335,9 @@ def _siunitx(word: str, tex: str, pos: int):
             raise FormulaError(f"\\{word} needs {_SIUNITX[word]}.")
         parts.append(read(group[0]))
         pos = group[1]
-    return "{%s}" % r"\,".join(parts), pos
+    # siunitx sets a degree, arcminute or arcsecond against its number: 45°, not 45 °
+    gap = "" if len(parts) == 2 and parts[1].startswith(("^", "{^")) else r"\,"
+    return "{%s}" % gap.join(parts), pos
 
 
 def _rewrite(tex: str) -> str:
