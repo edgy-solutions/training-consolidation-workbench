@@ -11,9 +11,10 @@ network. It covers fractions, roots, Greek letters, sub- and superscripts, accen
 A few LaTeX spellings mathtext lacks are rewritten to ones it draws, at draw time only (the stored link is
 never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\stackrel{a}{b} -> \\overset{a}{b};
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
-\\tag{n} -> a trailing \\quad(n); \\substack{a \\\\ b} -> rows stacked with \\genfrac (at most MAX_ROWS;
-render_formula trims the blank the stack leaves, _trim). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
-l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
+\\tag{n} -> a trailing \\quad(n); \\substack{a \\\\ b} -> rows stacked with \\genfrac (at most MAX_ROWS). The
+stack's box holds a blank, which render_formula trims from the image (_trim) and an environment leaves out of its
+row spacing (_ink_measure); a \\left ... \\right pair still grows to cover it. Dropped: \\displaystyle,
+\\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
 Spaces after ^ and _ are dropped, as TeX drops them (x^ {10} is x^{10}), except inside a \\text body,
 where mathtext draws them (_tighten).
 
@@ -187,6 +188,25 @@ def _has_stack(tex: str) -> bool:
     return False
 
 
+def _in_superscript(tex: str, i: int) -> bool:
+    """Whether the command at tex[i] is a superscript: right after a ^, or inside a group opened right after one
+    (x^ {a \\substack{..}} as well as x^{\\substack{..}}); the innermost group decides."""
+    if tex[:i].rstrip().endswith("^"):
+        return True
+    depth = 0
+    for j in range(i - 1, -1, -1):
+        c = tex[j]
+        if c in "{}" and j and tex[j - 1] == "\\":
+            continue  # \\{ and \\} are printed braces
+        if c == "}":
+            depth += 1
+        elif c == "{" and depth:
+            depth -= 1
+        elif c == "{":
+            return tex[:j].rstrip().endswith("^")
+    return False
+
+
 _STACK = r"\genfrac{}{}{0}{0}{%s}{%s}"  # one over the other, no rule, at the current size
 
 
@@ -247,8 +267,7 @@ def _rewrite(tex: str) -> str:
                 raise FormulaError(SUBSTACK_EMPTY)
             if len(rows) > MAX_ROWS:
                 raise FormulaError(SUBSTACK_ROWS)
-            superscript = tex[:m.start()].rstrip(" ").endswith(("^{", "^"))
-            out.append(_stack([_rewrite(r) or "{}" for r in rows], superscript))
+            out.append(_stack([_rewrite(r) or "{}" for r in rows], _in_superscript(tex, m.start())))
             pos = first[1]
         elif word in ("xrightarrow", "xleftarrow") and first:
             arrow = "rightarrow" if word == "xrightarrow" else "leftarrow"
@@ -452,6 +471,22 @@ def _measure(tex):
     return (w * k, (h - d) * k, d * k)
 
 
+@lru_cache(maxsize=256)
+def _ink_measure(tex):
+    """_measure, with height and depth cut to the ink: a \\substack's box holds a blank (_stack), which would
+    otherwise push the rows of an environment apart. Width and baseline are unchanged."""
+    from PIL import Image
+
+    w, h, d = _measure(tex)
+    image = Image.open(io.BytesIO(_render(tex))).convert("RGBA")
+    ink = image.getchannel("A").getbbox()
+    if not ink:
+        return (w, h, d)
+    pad, k = 0.04 * DPI, 72.0 / DPI  # savefig's pad, and points per pixel
+    above, below = max(0.0, ink[1] - pad) * k, max(0.0, image.height - pad - ink[3]) * k
+    return (w, max(0.0, h - above), max(0.0, d - below))
+
+
 # Invisible contents for the cases brace, found by search: \\left\\{ <contents> \\right. grows with what it holds, and
 # stacks of \\genfrac{}{}{0}{<style>}{\\phantom{..}}{\\phantom{..}} hold nothing but height. Consecutive entries are
 # at most 1.2 times apart from 0.9 em up (the first is the single \\phantom{x}); the tallest draws about 21 em.
@@ -516,9 +551,11 @@ def _compose(tex: str):
     cells = [[fix(c) for c in r] for r in rows]
     if kind == "aligned":
         cells = [["{}" + c if i % 2 and _BINARY_START.match(c) else c for i, c in enumerate(r)] for r in cells]
+    source_prefix, source_suffix = prefix, suffix
     prefix, suffix = fix(prefix), fix(suffix)
-    metrics = [[_measure(c) for c in r] for r in cells]
-    pm, sm = _measure(prefix), _measure(suffix)
+    size = lambda drawn, source: _ink_measure(drawn) if _has_stack(source) else _measure(drawn)  # noqa: E731
+    metrics = [[size(c, s) for c, s in zip(rc, rs)] for rc, rs in zip(cells, rows)]
+    pm, sm = size(prefix, source_prefix), size(suffix, source_suffix)
     brace = brace_tex = None
     if kind == "cases":
         _, top, bottom = _row_baselines(metrics)
