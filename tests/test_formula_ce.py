@@ -3,8 +3,8 @@ import re
 
 import pytest
 
-from src.publishing.formula import (CE_ARROW, CE_BOND, CE_CHAR, CE_DOLLAR, CE_GROUP, FormulaError, _ce, _rewrite,
-                                    formula_link, render_formula, texs_from_ref)
+from src.publishing.formula import (CE_ARROW, CE_BOND, CE_CHAR, CE_DOLLAR, CE_GROUP, CE_SPACE, FormulaError, _ce,
+                                    _rewrite, formula_link, render_formula, texs_from_ref)
 
 
 @pytest.mark.parametrize("tex,same_as", [
@@ -16,6 +16,11 @@ from src.publishing.formula import (CE_ARROW, CE_BOND, CE_CHAR, CE_DOLLAR, CE_GR
     (r"\ce{Fe^{3+}}", r"\mathrm{Fe}^{3+}"),
     (r"\ce{e-}", r"\mathrm{e}^{-}"),
     (r"\ce{NaCl(aq)}", r"\mathrm{NaCl}\mathrm{(aq)}"),
+    (r"\ce{Na+(aq)}", r"\mathrm{Na}^{+}\mathrm{(aq)}"),
+    (r"\ce{Cl-(aq)}", r"\mathrm{Cl}^{-}\mathrm{(aq)}"),
+    (r"\ce{SO4^2-(aq)}", r"\mathrm{SO}_{4}^{2-}\mathrm{(aq)}"),
+    (r"\ce{NaCl(s) -> Na+(aq) + Cl-(aq)}",
+     r"\mathrm{NaCl}\mathrm{(s)} \rightarrow \mathrm{Na}^{+}\mathrm{(aq)} + \mathrm{Cl}^{-}\mathrm{(aq)}"),
     (r"\ce{(NH4)2SO4}", r"(\mathrm{NH}_{4})_{2}\mathrm{SO}_{4}"),
     (r"\ce{[Cu(NH3)4]^2+}", r"[\mathrm{Cu}(\mathrm{NH}_{3})_{4}]^{2+}"),
     (r"\ce{CuSO4*5H2O}", r"\mathrm{CuSO}_{4}\cdot5\,\mathrm{H}_{2}\mathrm{O}"),
@@ -103,6 +108,12 @@ def test_math_inside_ce_gets_the_usual_renames():
     (r"\ce{{H}}", CE_CHAR.format("{")),
     (r"\ce{A ->[a][b][c] B}", CE_ARROW),
     (r"\ce{A ->[a B}", CE_ARROW),
+    (r"\ce{A->B}", CE_SPACE),
+    (r"\ce{A ->B}", CE_SPACE),
+    (r"\ce{A-> B}", CE_SPACE),
+    (r"\ce{A ->[x]B}", CE_SPACE),
+    (r"\ce{A<=>B}", CE_SPACE),
+    (r"\ce{Na+-(aq)x}", CE_CHAR.format("+")),
     (r"$x$ + \ce{H2O}", "Leave out the $ signs inside the formula."),
 ])
 def test_refusals(tex, says):

@@ -61,6 +61,7 @@ CE_DOLLAR = r"A $ in \ce has no closing $."
 CE_BOND = r"A bond inside \ce, such as - or =, isn't drawn yet."
 CE_CHAR = r"Can't draw this \ce: {} isn't drawn there."  # .format(the character)
 CE_ARROW = r"An arrow in \ce takes at most two labels, as in ->[above][below]."
+CE_SPACE = r"Put a space on each side of an arrow in \ce, as in \ce{A -> B}."
 _AMPERSAND = re.compile(r"(?<!\\)&")  # \& is a printed ampersand
 _ENV_WORD = re.compile(r"\\(?:begin|end)(?![A-Za-z])")
 
@@ -219,7 +220,8 @@ _CE_COEFFICIENT = re.compile(r"(?=[./]*\d)[\d./]+(?=(?:[\^_](?:\{[^{}]*\}|\d+))*
 _CE_LETTERS = re.compile(r"[A-Za-z]+")
 _CE_DIGITS = re.compile(r"\d+")
 _CE_CHARGE = re.compile(r"[\d+-]+")
-_CE_SIGNS = re.compile(r"[+-]+")
+# a charge: a run of + or - at the end of the token, or just before its state, as in Na+(aq)
+_CE_SIGNS = re.compile(r"[+-]+(?=(?:%s)?$)" % "|".join(map(re.escape, _CE_STATES)))
 _CE_COMMAND = re.compile(r"\\[A-Za-z]+")
 _CE_BONDED = re.compile(r"[A-Za-z0-9()\[\]{}\\]")  # what stands on both sides of a bond
 
@@ -319,9 +321,9 @@ def _ce_species(token: str) -> str:
         elif c == "^" and (script := _ce_script(token, i, _CE_CHARGE)):
             out.append("^{%s}" % script[0])
             i = script[1]
-        elif c in "+-" and previous and _CE_SIGNS.fullmatch(token, i):
-            out.append("^{%s}" % token[i:])
-            i = n
+        elif c in "+-" and previous and (signs := _CE_SIGNS.match(token, i)):
+            out.append("^{%s}" % signs.group())
+            i = signs.end()
         elif c == "*" or (c == "." and previous in ("letters", "count", ")")
                           and re.match(r"[A-Za-z0-9]", token[i + 1:i + 2])):
             out.append(r"\cdot")
@@ -352,7 +354,7 @@ def _ce(body: str) -> str:
                 label, i = _ce_bracket(body, i)
                 labels.append(_ce_label(label))
             if i < n and not body[i].isspace():
-                raise FormulaError(CE_CHAR.format(body[i]))
+                raise FormulaError(CE_SPACE)
             drawn = _CE_ARROWS[arrow.group()]
             above, below = (labels + ["", ""])[:2]
             if above:
@@ -365,6 +367,8 @@ def _ce(body: str) -> str:
             while j < n and not body[j].isspace() and body[j] != "$":
                 j += 1
             token, i = body[i:j], j
+            if _CE_ARROW_AT.search(token):
+                raise FormulaError(CE_SPACE)
             out.append(_CE_WORDS.get(token) or _ce_species(token))
     result = " ".join(filter(None, out))
     if not result:
