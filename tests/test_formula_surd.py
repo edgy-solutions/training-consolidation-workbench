@@ -45,3 +45,21 @@ def test_sqrt_is_unchanged():
 
 def test_the_stored_link_keeps_surd():
     assert tex_from_ref(formula_link(r"\surd 2")) == r"\surd 2"
+
+
+@pytest.mark.parametrize("command,typed", [
+    (r"\surd 2", "√2"),
+    (r"x \surd y", "x √ y"),
+    (r"a^{\surd}", "a^{√}"),
+    (r"\text{\surd}", r"\text{√}"),
+    (r"\text{a \surd b}", r"\text{a √ b}"),
+])
+def test_surd_and_the_typed_sign_draw_alike(command, typed):
+    assert render_formula(command) == render_formula(typed)
+
+
+def test_in_a_ce_the_command_draws_and_the_typed_sign_is_refused():
+    # \ce refuses a typed character it has no rule for and passes a command on, as with \alpha and α
+    assert render_formula(r"\ce{\surd}").startswith(b"\x89PNG")
+    with pytest.raises(FormulaError, match=r"\\ce: √ isn't drawn there"):
+        render_formula(r"\ce{√}")
