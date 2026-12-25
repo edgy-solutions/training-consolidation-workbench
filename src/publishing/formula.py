@@ -11,7 +11,7 @@ network. It covers fractions, roots, Greek letters, sub- and superscripts, accen
 A few LaTeX spellings mathtext lacks are rewritten to ones it draws, at draw time only (the stored link is
 never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\stackrel{a}{b} -> \\overset{a}{b};
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
-\\tag{n} -> a trailing \\quad(n). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
+\\tag{n} -> a trailing \\quad(n); \\ce{...} -> upright chemistry (see _ce). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
 l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
 \\mathop{X}\\limits, \\operatorname*{n} and \\int\\limits put scripts under and over (\\sum\\limits -> \\sum); bare \\mathop{X} -> {X},
 but a \\mathop name of two or more letters becomes \\operatorname.
@@ -31,7 +31,7 @@ starts a right-hand aligned cell is spaced as binary, as in TeX.
 
 Refused with a message of their own: other environments (matrix...), \\\\ outside an environment, & beside one,
 a second or nested environment, and an environment with nothing in any cell. Still refused with the parser's
-message: \\boxed, \\underbrace/\\overbrace, \\SI and \\ce.
+message: \\boxed, \\underbrace/\\overbrace and \\SI.
 """
 import io
 import re
@@ -59,6 +59,14 @@ class FormulaError(ValueError):
 
 ONE_LINE = "One line only: insert each line of a multi-line formula as its own formula."
 STRAY_AMPERSAND = "An & next to an environment belongs inside it, in one of its cells."
+CE_GROUP = r"\ce needs a formula in braces, such as \ce{H2O}."
+CE_DOLLAR = r"A $ in \ce has no closing $."
+CE_BOND = r"A bond inside \ce, such as - or =, isn't drawn yet."
+CE_CHAR = r"Can't draw this \ce: {} isn't drawn there."  # .format(the character)
+CE_ARROW = r"An arrow in \ce takes at most two labels, as in ->[above][below]."
+CE_SPACE = r"Put a space on each side of an arrow or a + in \ce, as in \ce{A + B -> C}."
+CE_ARROW_KIND = r"Can't draw this arrow in \ce: {}. The arrows drawn are ->, <-, <-> and <=>."  # .format(arrow)
+TEXT_MATH = r"Put \ce outside \text, as in \text{water } \ce{H2O}."
 _AMPERSAND = re.compile(r"(?<!\\)&")  # \& is a printed ampersand
 _ENV_WORD = re.compile(r"\\(?:begin|end)(?![A-Za-z])")
 
@@ -90,9 +98,23 @@ def _clean(tex: str) -> str:
         if "\n" in tex or "\\\\" in tex:
             raise FormulaError(ONE_LINE)
         # a one-line formula keeps a plain & as text, as before environments were drawn ("R & D")
-    if "$" in tex:
+    if "$" in _outside_ce(tex):
         raise FormulaError("Leave out the $ signs inside the formula.")
     return tex
+
+
+def _outside_ce(tex: str) -> str:
+    r"""tex with every \ce{...} group cut out: inside one, $...$ is typed math and _ce reads it."""
+    out, pos = [], 0
+    for m in _WORD.finditer(tex):
+        before = tex[:m.start()]
+        is_command = (len(before) - len(before.rstrip("\\"))) % 2 == 0  # not the second half of a \\
+        group = _group(tex, m.end()) if m.group(1) == "ce" and is_command and m.start() >= pos else None
+        if group:
+            out.append(tex[pos:m.start()])
+            pos = group[1]
+    out.append(tex[pos:])
+    return "".join(out)
 
 
 def _message(e: Exception) -> str:
@@ -283,6 +305,15 @@ def _rewrite(tex: str) -> str:
         elif word == "textcolor" and second:
             out.append("{" + _rewrite(second[0]) + "}")  # braces keep a script's argument whole
             pos = second[1]
+        elif word == "text" and first and (pieces := _text_pieces(first[0])):
+            # braced, so that a script or an accent before the \text takes every piece
+            out.append("{%s}" % "".join(_rewrite(p) if math else "\\text{%s}" % _rewrite(p) for p, math in pieces if p))
+            pos = first[1]
+        elif word == "ce" and first:
+            out.append("{" + _rewrite(_ce(first[0])) + "}")  # braces keep it one group after ^ or _
+            pos = first[1]
+        elif word == "ce":
+            raise FormulaError(CE_GROUP)
         elif word == "stackrel" and second:
             out.append("\\overset{%s}{%s}" % (_rewrite(first[0]), _rewrite(second[0])))
             pos = second[1]
@@ -295,6 +326,218 @@ def _rewrite(tex: str) -> str:
     result = "".join(out)
     if tags:
         result = f"{result.rstrip()} \\quad({tags[-1]})"
+    return result
+
+
+_IN_TEXT = ("ce",)  # commands that draw math: inside a \text, mathtext would print their rewrite as letters
+
+
+def _text_pieces(body: str):
+    r"""[(source, is_math)] of a \text body, split around each _IN_TEXT command at its top level, so the command is
+    drawn between two \text pieces; None when there is none. One nested deeper in braces is refused with TEXT_MATH."""
+    pieces, pos = [], 0
+    for m in _WORD.finditer(body):
+        before = body[:m.start()]
+        if m.group(1) not in _IN_TEXT or (len(before) - len(before.rstrip("\\"))) % 2 or m.start() < pos:
+            continue  # another word, an escaped one, or one inside a group already taken
+        group = _group(body, m.end())
+        if not group:
+            continue  # left for _rewrite, which refuses it with the command's own message
+        plain = re.sub(r"\\.", "", body[pos:m.start()])  # escaped braces are printed, not groups
+        if plain.count("{") != plain.count("}"):
+            raise FormulaError(TEXT_MATH)
+        pieces += [(body[pos:m.start()], False), (body[m.start():group[1]], True)]
+        pos = group[1]
+    if not pieces:
+        return None
+    return pieces + [(body[pos:], False)]
+
+
+# ---- mhchem's \ce: the common subset, turned into mathtext ----------------------------------------------------
+
+_CE_ARROWS = {"<->": r"\leftrightarrow", "<=>": r"\rightleftharpoons", "->": r"\rightarrow", "<-": r"\leftarrow"}
+_CE_ARROW_AT = re.compile("|".join(map(re.escape, _CE_ARROWS)))  # the three-character arrows come first
+_CE_ARROW_RUN = re.compile(r"(?=[<=>-]*[<>])[<=>-]{2,}")  # an arrow-like run, such as <--> or <=>>, drawn or not
+_CE_VARIABLE = re.compile(r"[a-uw-z]")  # a lone lower-case letter other than v (a precipitate): n in n H2O
+_CE_WORDS = {"+": "+", "=": "=", "v": r"\downarrow", "^": r"\uparrow"}  # tokens that stand alone
+_CE_STATES = ("(aq)", "(s)", "(l)", "(g)", "(sln)")
+_CE_NUMBER = re.compile(r"\d+(?:[./]\d+)*")
+# a leading number is a coefficient before a letter or (, with any isotope scripts in between
+_CE_COEFFICIENT = re.compile(r"(?=[./]*\d)[\d./]+(?=(?:[\^_](?:\{[^{}]*\}|\d+))*[A-Za-z(])")
+_CE_LETTERS = re.compile(r"[A-Za-z]+")
+_CE_SUBSCRIPT = re.compile(r"\d+|[a-z]")  # after _: a count, or one letter, as in (CH2)_n
+_CE_DIGITS = re.compile(r"\d+")
+_CE_CHARGE = re.compile(r"[\d+-]+")
+# a charge: a run of + or - at the end of the token, or just before its state, as in Na+(aq)
+_CE_SIGNS = re.compile(r"[+-]+(?=(?:%s)?$)" % "|".join(map(re.escape, _CE_STATES)))
+_CE_COMMAND = re.compile(r"\\[A-Za-z]+")
+_CE_BONDED = re.compile(r"[A-Za-z0-9()\[\]{}\\]")  # what stands on both sides of a bond
+
+
+def _ce_dollar(s: str, i: int):
+    """(content, index after the closing $) of the $...$ starting at s[i]."""
+    j = i + 1
+    while j < len(s):
+        if s[j] == "\\":
+            j += 2
+            continue
+        if s[j] == "$":
+            return s[i + 1:j], j + 1
+        j += 1
+    raise FormulaError(CE_DOLLAR)
+
+
+def _ce_bracket(s: str, i: int):
+    """(content, index after the closing bracket) of the arrow label [...] starting at s[i]."""
+    depth, j = 0, i
+    while j < len(s):
+        if s[j] == "\\":
+            j += 2
+            continue
+        if s[j] == "$":
+            j = _ce_dollar(s, j)[1]
+            continue
+        depth += (s[j] == "[") - (s[j] == "]")
+        if depth == 0:
+            return s[i + 1:j], j + 1
+        j += 1
+    raise FormulaError(CE_ARROW)
+
+
+def _ce_label(label: str) -> str:
+    label = label.strip()
+    if not label:
+        return ""
+    if label.startswith("$"):
+        math, end = _ce_dollar(label, 0)
+        if end == len(label):
+            return math
+    return _ce(label)
+
+
+def _ce_script(token: str, i: int, plain: re.Pattern):
+    """(content, index after) of the ^ or _ argument at token[i]: a {...} as typed, or a run matching plain; None."""
+    if token[i + 1:i + 2] == "{":
+        return _group(token, i + 1)
+    m = plain.match(token, i + 1)
+    return (m.group(), m.end()) if m else None
+
+
+def _ce_species(token: str) -> str:
+    """One species, read left to right."""
+    if _CE_NUMBER.fullmatch(token):
+        return token
+    out, i, n = [], 0, len(token)
+
+    def coefficient(i):
+        m = _CE_COEFFICIENT.match(token, i)
+        if not m:
+            return i
+        out.append(m.group() + r"\,")
+        return m.end()
+
+    i = coefficient(i)
+    isotope = ""
+    while i < n and token[i] in "^_":
+        script = _ce_script(token, i, _CE_DIGITS)
+        if not script:
+            break
+        isotope += "%s{%s}" % (token[i], script[0])
+        i = script[1]
+    if isotope:
+        out.append("{}" + isotope)
+    previous = None  # "letters", "count", ")" or "]": what a count, a charge or a . may follow
+    while i < n:
+        c, kind = token[i], None
+        letters, command = _CE_LETTERS.match(token, i), _CE_COMMAND.match(token, i)
+        if token[i:] in _CE_STATES:
+            out.append(r"\mathrm{%s}" % token[i:])
+            i = n
+        elif letters:
+            out.append(r"\mathrm{%s}" % letters.group())
+            i, kind = letters.end(), "letters"
+        elif command:
+            out.append(command.group())
+            i = command.end()
+        elif _CE_DIGITS.match(token, i) and previous in ("letters", ")", "]"):
+            count = _CE_DIGITS.match(token, i)
+            out.append("_{%s}" % count.group())
+            i, kind = count.end(), "count"
+        elif c in "()[]":
+            out.append(c)
+            i, kind = i + 1, c
+        elif c == "_" and previous in ("letters", ")", "]") and (script := _ce_script(token, i, _CE_SUBSCRIPT)):
+            out.append("_{%s}" % script[0])
+            i, kind = script[1], "count"
+        elif c == "^" and (script := _ce_script(token, i, _CE_CHARGE)):
+            out.append("^{%s}" % script[0])
+            i = script[1]
+        elif c in "+-" and previous and (signs := _CE_SIGNS.match(token, i)):
+            out.append("^{%s}" % signs.group())
+            i = signs.end()
+        elif c == "*" or (c == "." and previous in ("letters", "count", ")", "]")
+                          and re.match(r"[A-Za-z0-9]", token[i + 1:i + 2])):
+            out.append(r"\cdot")
+            i = coefficient(i + 1)
+        elif c in "-=#" and _CE_BONDED.match(token[i - 1:i]) and _CE_BONDED.match(token[i + 1:i + 2]):
+            raise FormulaError(CE_BOND)
+        elif c == "+":
+            raise FormulaError(CE_SPACE)  # a + inside a token, as in 2H2+O2
+        else:
+            raise FormulaError(CE_CHAR.format(c))
+        previous = kind
+    return "".join(out)
+
+
+def _ce(body: str) -> str:
+    r"""The mathtext for the body of a \ce{...}; FormulaError for what isn't drawn."""
+    out, i, n = [], 0, len(body)  # out holds (mathtext, kind): a "number" before a "species" gets a thin space
+    while i < n:
+        arrow, run = _CE_ARROW_AT.match(body, i), _CE_ARROW_RUN.match(body, i)
+        if body[i].isspace():
+            i += 1
+        elif run and run.group() not in _CE_ARROWS:
+            raise FormulaError(CE_ARROW_KIND.format(run.group()))
+        elif body[i] == "$":
+            math, i = _ce_dollar(body, i)
+            # $n$ or $\frac{1}{2}$ is a coefficient; $+$ or $\rightarrow$, with no letter or digit, is not
+            out.append((math, "number" if re.search(r"[A-Za-z0-9]", re.sub(r"\\[A-Za-z]+", "", math)) else "math"))
+        elif arrow:
+            i, labels = arrow.end(), []
+            while body[i:i + 1] == "[":
+                if len(labels) == 2:
+                    raise FormulaError(CE_ARROW)
+                label, i = _ce_bracket(body, i)
+                labels.append(_ce_label(label))
+            if i < n and not body[i].isspace():
+                raise FormulaError(CE_SPACE)
+            drawn = _CE_ARROWS[arrow.group()]
+            above, below = (labels + ["", ""])[:2]
+            if above:
+                drawn = r"\overset{%s}{%s}" % (above, drawn)
+            if below:
+                drawn = r"\underset{%s}{%s}" % (below, drawn)
+            out.append((drawn, "arrow"))
+        else:
+            j = i
+            while j < n and not body[j].isspace() and body[j] != "$":
+                j += 1
+            token, i = body[i:j], j
+            if _CE_ARROW_AT.search(token):
+                raise FormulaError(CE_SPACE)
+            if token in _CE_WORDS:
+                out.append((_CE_WORDS[token], "word"))
+            elif _CE_NUMBER.fullmatch(token) or _CE_VARIABLE.fullmatch(token):
+                out.append((_ce_species(token), "number"))  # a coefficient typed apart from its species: 2 H2O, n H2O
+            else:
+                out.append((_ce_species(token), "species"))
+    result = ""
+    for k, (drawn, kind) in enumerate(out):
+        if k:
+            result += r"\," if out[k - 1][1] == "number" and kind == "species" else " "
+        result += drawn
+    if not result:
+        raise FormulaError(CE_GROUP)
     return result
 
 
