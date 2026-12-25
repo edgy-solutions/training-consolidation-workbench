@@ -11,7 +11,8 @@ network. It covers fractions, roots, Greek letters, sub- and superscripts, accen
 A few LaTeX spellings mathtext lacks are rewritten to ones it draws, at draw time only (the stored link is
 never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\stackrel{a}{b} -> \\overset{a}{b};
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
-\\tag{n} -> a trailing \\quad(n). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
+\\tag{n} -> a trailing \\quad(n); siunitx's \\num, \\si, \\unit,
+\\SI and \\qty -> the number and unit they stand for (_siunitx). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
 l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
 Spaces after ^ and _ are dropped, as TeX drops them (x^ {10} is x^{10}), except inside a \\text body,
 where mathtext draws them (_tighten).
@@ -29,7 +30,7 @@ starts a right-hand aligned cell is spaced as binary, as in TeX.
 
 Refused with a message of their own: other environments (matrix...), \\\\ outside an environment, & beside one,
 a second or nested environment, and an environment with nothing in any cell. Still refused with the parser's
-message: \\boxed, \\underbrace/\\overbrace, \\SI and \\ce.
+message: \\boxed, \\underbrace/\\overbrace and \\ce.
 """
 import io
 import re
@@ -141,6 +142,202 @@ def _gap(out: list, tex: str, pos: int) -> str:
     return " " if tex[pos:pos + 1].isalpha() and _ENDS_IN_COMMAND.search("".join(out)) else ""
 
 
+# ---- siunitx: \num, \si, \unit, \SI and \qty, rewritten into mathtext ----------------------------------------
+
+_PREFIXES = {
+    "yocto": "y", "zepto": "z", "atto": "a", "femto": "f", "pico": "p", "nano": "n", "micro": r"\mu",
+    "milli": "m", "centi": "c", "deci": "d", "deca": "da", "deka": "da", "hecto": "h", "kilo": "k",
+    "mega": "M", "giga": "G", "tera": "T", "peta": "P", "exa": "E", "zetta": "Z", "yotta": "Y"}
+_UNITS = {
+    "metre": "m", "meter": "m", "gram": "g", "second": "s", "ampere": "A", "kelvin": "K", "mole": "mol",
+    "candela": "cd", "hertz": "Hz", "newton": "N", "pascal": "Pa", "joule": "J", "watt": "W", "coulomb": "C",
+    "volt": "V", "farad": "F", "ohm": r"\Omega", "siemens": "S", "weber": "Wb", "tesla": "T", "henry": "H",
+    "lumen": "lm", "lux": "lx", "becquerel": "Bq", "gray": "Gy", "sievert": "Sv", "katal": "kat",
+    "litre": "L", "liter": "L", "minute": "min", "hour": "h", "day": "d", "tonne": "t", "electronvolt": "eV",
+    "bar": "bar", "radian": "rad", "steradian": "sr", "hectare": "ha", "dalton": "Da", "byte": "B",
+    "bit": "bit", "decibel": "dB", "percent": r"\%", "degree": r"^{\circ}",
+    "degreeCelsius": r"{}^{\circ}\mathrm{C}", "arcminute": r"^{\prime}", "arcsecond": r"^{\prime\prime}"}
+
+PREFIX_ALONE = r"A prefix such as \kilo needs a unit after it, such as \kilo\metre."
+MISPLACED_QUALIFIER = r"\per needs a unit after it; \squared, \cubed and \tothe need one before."
+PRE_UNIT = r"A unit before the number isn't drawn; write it outside \SI."
+
+
+def _unknown_unit(what: str) -> FormulaError:
+    return FormulaError(f"Can't draw this unit: {what} isn't a unit, prefix or qualifier I know.")
+
+
+def _option(s: str, i: int):
+    """The index after the [...] starting at s[i] (spaces skipped), a ] inside braces not closing it; None if absent."""
+    while i < len(s) and s[i] == " ":
+        i += 1
+    if i >= len(s) or s[i] != "[":
+        return None
+    depth, j = 0, i + 1
+    while j < len(s):
+        if s[j] == "\\":
+            j += 2
+            continue
+        if s[j] == "{":
+            depth += 1
+        elif s[j] == "}":
+            depth -= 1
+        elif s[j] == "]" and depth == 0:
+            return j + 1
+        j += 1
+    return None
+
+
+_PLUS_MINUS = re.compile(r"\+ *-")
+_BY = re.compile(r"(?<=[\d.,)]) *x *(?=[\d.(+-])")
+_LOOSE_SPACE = re.compile(r"(\\[A-Za-z]+ )(?=[A-Za-z])| +")  # the space that ends a command before a letter stays
+_EXPONENT = re.compile(r"(\\[A-Za-z]+)|[eE]([+-]?\d+)")  # the first branch steps over commands
+
+
+def _number(n: str) -> str:
+    n = _BY.sub(r"\\times ", _PLUS_MINUS.sub(r"\\pm ", n))
+    n = _LOOSE_SPACE.sub(lambda m: m.group(1) or "", n)
+
+    def power(m):
+        if m.group(1):
+            return m.group(1)
+        times = r"\times" if re.search(r"[\d.,)]$", n[:m.start()]) else ""
+        return "%s10^{%s}" % (times, m.group(2))
+
+    return _EXPONENT.sub(power, n)
+
+
+def _upright(prefix: str, symbol: str) -> str:
+    """One unit: letters in one \\mathrm{}; \\mu, \\Omega, \\% and the degree forms outside it."""
+    before = ""
+    if prefix.startswith("\\"):
+        before, prefix = prefix, ""
+    if symbol.isalpha():
+        return before + r"\mathrm{%s}" % (prefix + symbol)
+    return before + (r"\mathrm{%s}" % prefix if prefix else "") + symbol
+
+
+_TOKEN = re.compile(r"\\([A-Za-z]+)|(\\.)|([\s.~]+)|([A-Za-z]+|.)")
+
+
+def _macro_unit(u: str) -> str:
+    units = []  # [prefix, symbol, power or None, after \per]
+    prefix = power = None
+    per = False
+    pos = 0
+    while pos < len(u):
+        m = _TOKEN.match(u, pos)
+        word, escape, gap, other = m.groups()
+        pos = m.end()
+        if gap:
+            continue
+        if escape == r"\%":
+            word = "percent"
+        elif word is None:
+            raise _unknown_unit(escape or other)
+        if word in _UNITS:
+            units.append([prefix or "", _UNITS[word], power, per])
+            prefix = power = None
+            per = False
+            continue
+        if word not in _PREFIXES and word not in ("per", "square", "cubic", "raiseto", "squared", "cubed", "tothe"):
+            raise _unknown_unit("\\" + word)
+        if prefix is not None:
+            raise FormulaError(PREFIX_ALONE)
+        if word in _PREFIXES:
+            prefix = _PREFIXES[word]
+            continue
+        argument = None
+        if word in ("tothe", "raiseto"):
+            group = _group(u, pos)
+            if not group or not group[0].strip():
+                raise FormulaError(rf"\{word} needs a power, such as \{word}{{4}}.")
+            argument, pos = group[0].strip(), group[1]
+        if word == "per":
+            if per or power is not None:
+                raise FormulaError(MISPLACED_QUALIFIER)
+            per = True
+        elif word in ("square", "cubic", "raiseto"):
+            power = argument or {"square": "2", "cubic": "3"}[word]
+        else:  # squared, cubed, tothe: the unit before
+            if not units or per or power is not None:
+                raise FormulaError(MISPLACED_QUALIFIER)
+            units[-1][2] = argument or {"squared": "2", "cubed": "3"}[word]
+    if prefix is not None:
+        raise FormulaError(PREFIX_ALONE)
+    if per:
+        raise FormulaError(MISPLACED_QUALIFIER)
+    if power is not None:
+        raise FormulaError(r"\square, \cubic and \raiseto need a unit after them.")
+
+    out = []
+    for prefix, symbol, power, per in units:
+        text = _upright(prefix, symbol)
+        if per:
+            power = power or "1"
+            power = power[1:] if power.startswith("-") else "-" + power.lstrip("+")
+        if power:
+            if symbol.startswith("^"):  # ^{\circ}^{2} is a double superscript
+                text = "{%s}" % text
+            text += "^{%s}" % power
+        out.append(text)
+    return r"\,".join(out)
+
+
+def _literal_unit(u: str) -> str:
+    out, pos = [], 0
+    while pos < len(u):
+        c = u[pos]
+        run = re.compile(r"[A-Za-z]+").match(u, pos)
+        if run:
+            out.append(r"\mathrm{%s}" % run.group(0))
+            pos = run.end()
+            continue
+        pos += 1
+        if c in ".~":
+            out.append(r"\,")
+        elif c == "\\":
+            if u[pos:pos + 1] != "%":
+                raise _unknown_unit(u[pos - 1:pos + 1])
+            out.append(r"\%")
+            pos += 1
+        elif c in "^_":  # its argument is kept as typed
+            while u[pos:pos + 1] == " ":
+                pos += 1
+            group = _group(u, pos)
+            end = group[1] if group else pos + 1
+            out.append(c + u[pos:end])
+            pos = end
+        elif c != " ":
+            out.append(c)
+    return "".join(out)
+
+
+def _unit(u: str) -> str:
+    return _macro_unit(u) if _WORD.search(u) else _literal_unit(u)
+
+
+_SIUNITX = {"num": "a number, such as \\num{9.81}", "si": "a unit, such as \\si{\\metre\\per\\second}",
+            "unit": "a unit, such as \\unit{\\metre\\per\\second}",
+            "SI": "a number and a unit, such as \\SI{9.81}{\\metre\\per\\second\\squared}",
+            "qty": "a number and a unit, such as \\qty{9.81}{\\metre\\per\\second\\squared}"}
+
+
+def _siunitx(word: str, tex: str, pos: int):
+    """(the {...} group that stands for the command \\word, whose arguments start at tex[pos]; the index after them)."""
+    pos = _option(tex, pos) or pos  # siunitx's options change nothing here
+    parts = []
+    for read in {"num": (_number,), "si": (_unit,), "unit": (_unit,)}.get(word, (_number, _unit)):
+        if word in ("SI", "qty") and _option(tex, pos) is not None:
+            raise FormulaError(PRE_UNIT)
+        group = _group(tex, pos)
+        if not group or not group[0].strip():
+            raise FormulaError(f"\\{word} needs {_SIUNITX[word]}.")
+        parts.append(read(group[0]))
+        pos = group[1]
+    return "{%s}" % r"\,".join(parts), pos
+
+
 def _rewrite(tex: str) -> str:
     """Rewrite the simple LaTeX spellings mathtext lacks into ones it draws; anything unclear is left for mathtext to report."""
     out, tags, pos = [], [], 0
@@ -156,6 +353,9 @@ def _rewrite(tex: str) -> str:
         pos = end
         if word in _RENAME:
             out.append("\\" + _RENAME[word])
+        elif word in _SIUNITX:
+            text, pos = _siunitx(word, tex, end)
+            out.append(text)
         elif word in _DROP:
             pass  # what follows a dropped word is never a letter, so nothing can join
         elif word in ("label", "color") and first:
