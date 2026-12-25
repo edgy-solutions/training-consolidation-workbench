@@ -535,3 +535,21 @@ def test_brace_pictures_drawn_on_eight_threads_match_those_drawn_on_one():
 def test_a_brace_formula_gets_the_typed_and_textsf_rewrites(typed, latex):
     # #65's typed characters and #61's \textsf reach the brace path as they reach the others
     assert render_formula(typed) == render_formula(latex)
+
+
+@pytest.mark.parametrize("tex,role", [
+    (r"\underbrace{x}_{\substack{i\\j}}", "label"),
+    (r"\overbrace{a+b}^{\substack{1\\2}}", "label"),
+    (r"\underbrace{\sum_{\substack{i\\j}} x_{ij}}_{n}", "body"),
+])
+def test_a_stack_in_a_brace_keeps_its_struts(tex, role):
+    # #64's \substack reaches a brace's part and label through _rewrite, with a strut before each row
+    texts, _ = F._compose_braces(F._typed(F._clean(tex)))
+    (text,) = [t.text for t in texts if t.role == role and "substack" in t.text]
+    assert text.count(r"\substack{" + F.STRUT) == 1 and text.count(F.STRUT) == 2
+    assert render_formula(tex).startswith(b"\x89PNG")
+
+
+def test_an_empty_stack_in_a_brace_label_is_refused():
+    with pytest.raises(FormulaError, match=r"\\substack needs rows"):
+        render_formula(r"\underbrace{x}_{\substack{}}")
