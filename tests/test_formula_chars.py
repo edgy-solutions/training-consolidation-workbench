@@ -182,3 +182,21 @@ def test_the_degree_sign_takes_a_base_only_after_one(typed, source):
 ])
 def test_a_script_group_takes_the_character_unraised_only_after_its_own_sign(typed, source):
     assert _typed(typed) == source
+
+
+@pytest.mark.parametrize("typed,ascii_", [
+    (r"\ce{H₂O}", r"\ce{H2O}"),
+    (r"\ce{Fe³⁺}", r"\ce{Fe^3+}"),
+    (r"\ce{SO₄²⁻}", r"\ce{SO4^2-}"),
+    (r"\ce{NH₄⁺}", r"\ce{NH4+}"),
+    (r"\ce{2H₂ + O₂ -> 2H₂O}", r"\ce{2H2 + O2 -> 2H2O}"),
+])
+def test_typed_scripts_in_a_ce_draw_as_its_own_spelling(typed, ascii_):
+    # \ce refuses a character it has no rule for; the rewrite comes first, so these reach it as scripts
+    assert render_formula(typed) == render_formula(ascii_)
+
+
+@pytest.mark.parametrize("typed", [r"\ce{A → B}", r"\ce{α-Fe}"])
+def test_a_ce_still_refuses_a_character_it_has_no_rule_for(typed):
+    with pytest.raises(FormulaError, match=r"\\ce"):
+        render_formula(typed)
