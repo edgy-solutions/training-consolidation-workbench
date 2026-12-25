@@ -11,6 +11,7 @@ network. It covers fractions, roots, Greek letters, sub- and superscripts, accen
 A few LaTeX spellings mathtext lacks are rewritten to ones it draws, at draw time only (the stored link is
 never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\stackrel{a}{b} -> \\overset{a}{b};
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
+\\npreceq, \\nsucceq -> \\npreccurlyeq, \\nsucccurlyeq; \\textsf{a b} -> \\mathsf{a\\ b};
 \\tag{n} -> a trailing \\quad(n); \\ce{...} -> upright chemistry (see _ce). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
 l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
 \\mathop{X}\\limits, \\operatorname*{n} and \\int\\limits put scripts under and over (\\sum\\limits -> \\sum); bare \\mathop{X} -> {X},
@@ -134,7 +135,11 @@ def _message(e: Exception) -> str:
 
 
 _WORD = re.compile(r"\\([A-Za-z]+)(?![A-Za-z])")
-_RENAME = {"le": "leq", "ge": "geq", "tfrac": "frac", "bm": "boldsymbol"}
+_RENAME = {"le": "leq", "ge": "geq", "tfrac": "frac", "bm": "boldsymbol",
+           # PowerPoint's converter writes U+22E0 and U+22E1 as these; mathtext has the same glyphs under these names
+           "npreceq": "npreccurlyeq", "nsucceq": "nsucccurlyeq"}
+# a command and the spaces after it, an escaped character, a script mark and the spaces after it, or spaces
+_SANS_SPACE = re.compile(r"(\\[A-Za-z]+)(\s*)|\\.|([\^_])\s*|\s+")
 _DROP = {"displaystyle", "textstyle", "nonumber"} | {
     f"{b}{s}" for b in ("big", "Big", "bigg", "Bigg") for s in ("", "l", "r")}
 
@@ -168,6 +173,26 @@ def _gap(out: list, tex: str, pos: int) -> str:
 
     Anywhere else a space would cost something: mathtext does not carry ^ or _ across one, and \\text draws it."""
     return " " if tex[pos:pos + 1].isalpha() and _ENDS_IN_COMMAND.search("".join(out)) else ""
+
+
+def _sans(body: str) -> str:
+    """A \\textsf body for \\mathsf, which drops spaces: each run of spaces becomes one \\ , as text mode draws it.
+
+    PowerPoint's converter pads each symbol with a space of its own and keeps the slide's space as well, so
+    \\textsf{ \\alpha  and  \\beta } is the slide's "α and β". One space after a command only ends its name, as in
+    TeX; two or more draw one. One space at the start, before a command, is the converter's pad and is dropped.
+    Spaces after ^ and _ are dropped, since \\mathsf would refuse x^\\ 2.
+    """
+    def one(m):
+        if m.group(1):
+            spaces = len(m.group(2))
+            return m.group(1) + ("\\ " if spaces > 1 else " " if spaces else "")
+        if m.group(3):
+            return m.group(3)
+        return m.group(0) if m.group(0).startswith("\\") else "\\ "
+    if re.match(r" \\[A-Za-z]", body):
+        body = body[1:]
+    return _SANS_SPACE.sub(one, body)
 
 
 # mathtext's own: it puts the scripts of these under and over without being asked
@@ -321,6 +346,9 @@ def _rewrite(tex: str) -> str:
         elif word == "stackrel" and second:
             out.append("\\overset{%s}{%s}" % (_rewrite(first[0]), _rewrite(second[0])))
             pos = second[1]
+        elif word == "textsf" and first:
+            out.append("\\mathsf{%s}" % _sans(_rewrite(first[0])))
+            pos = first[1]
         elif word in ("xrightarrow", "xleftarrow") and first:
             arrow = "rightarrow" if word == "xrightarrow" else "leftarrow"
             out.append("\\overset{%s}{\\%s}" % (_rewrite(first[0]), arrow))
