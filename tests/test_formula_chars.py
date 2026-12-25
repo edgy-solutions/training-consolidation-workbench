@@ -35,6 +35,16 @@ SAME = [
     ("xₐₑₒₓₕₖₗₘₙₚₛₜ", r"x_{aeoxhklmnpst}"),
     ("xₔ", "x_{\u0259}"),
     ("x₁²", r"x_{1}^{2}"),
+    ("x^²", r"x^{2}"),  # the sign is typed already: the character is its argument
+    ("x_₁₂", r"x_{12}"),
+    ("x^ ³", r"x^{3}"),
+    ("90^°", r"90^{\circ}"),
+    ("m²°", r"m^{2}{}^{\circ}"),  # a second superscript, not a double one
+    ("x^{2}°", r"x^{2}{}^{\circ}"),
+    ("x_{1}₂", r"x_{1}{}_{2}"),
+    ("a\u2028b", "a b"),  # separators are spaces, as before
+    ("a\u3000b", "a b"),
+    ("\\text{a\u3000b}", r"\text{a b}"),
     ("½", r"\frac{1}{2}"),
     ("¼", r"\frac{1}{4}"),
     ("¾", r"\frac{3}{4}"),
@@ -156,6 +166,9 @@ def test_the_stored_link_keeps_the_typed_character():
     ("{x}°", r"{x}^{\circ}"),
     ("°C", r"{}^{\circ}C"),
     ("= °C", r"= {}^{\circ}C"),
+    ("x^°", r"x^{\circ}"),
+    ("m²°", r"m^{2}{}^{\circ}"),
+    (r"\^°", r"\^{}^{\circ}"),  # an escaped sign waits for nothing
 ])
 def test_the_degree_sign_takes_a_base_only_after_one(typed, source):
     # Compared as source: with no base, mathtext draws ^{\circ} and {}^{\circ} alike.

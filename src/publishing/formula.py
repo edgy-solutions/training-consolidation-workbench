@@ -245,10 +245,21 @@ def _typed_text(part: str) -> str:
     for c in part:
         if c in _TEXT_SWAPS:
             c = _TEXT_SWAPS[c]
+        elif c.isspace():
+            c = " "
         elif not c.isascii() and (c in _IN_TABLE or c in _MISDRAWN or _no_glyph(c)):
             raise FormulaError(TEXT_CHARACTER.format(c))
         out.append(c)
     return "".join(out)
+
+
+# a math run that ends in a superscript or a subscript, which a second one of the same sign cannot follow
+_ENDS_IN_SCRIPT = {sign: re.compile(r"\%s ?(?:\w|\\[A-Za-z]+|\{[^{}]*\})$" % sign) for sign in "^_"}
+
+
+def _unescaped(tex: str, i: int) -> bool:
+    """Whether tex[i] follows an even number of backslashes, so is not escaped."""
+    return (i - len(tex[:i].rstrip("\\"))) % 2 == 0
 
 
 def _typed_math(tex: str, pos: int, end: int, out: list) -> None:
@@ -257,18 +268,28 @@ def _typed_math(tex: str, pos: int, end: int, out: list) -> None:
         c, after = tex[pos], pos + 1
         if c.isascii():
             piece = c
-        elif c in _SUPERSCRIPTS or c in _SUBSCRIPTS:
-            table, sign = (_SUPERSCRIPTS, "^") if c in _SUPERSCRIPTS else (_SUBSCRIPTS, "_")
-            while after < end and tex[after] in table:
-                after += 1
-            piece = "%s{%s}" % (sign, "".join(table[d] for d in tex[pos:after]))
-        elif c == _DEGREE:
-            base = "".join(out).rstrip(" ")[-1:]
-            piece = r"^{\circ}" if base.isalnum() or base in (")", "]", "}") else r"{}^{\circ}"
+        elif c in _SUPERSCRIPTS or c in _SUBSCRIPTS or c == _DEGREE:
+            done = "".join(out).rstrip(" ")
+            if c == _DEGREE:
+                sign, script = "^", r"\circ"
+            else:
+                table, sign = (_SUPERSCRIPTS, "^") if c in _SUPERSCRIPTS else (_SUBSCRIPTS, "_")
+                while after < end and tex[after] in table:
+                    after += 1
+                script = "".join(table[d] for d in tex[pos:after])
+            if done[-1:] in ("^", "_") and _unescaped(done, len(done) - 1):
+                piece = "{%s}" % script  # x^² is x^{2}: the sign is typed already
+            elif _ENDS_IN_SCRIPT[sign].search(done) or (c == _DEGREE and not (
+                    done[-1:].isalnum() or done[-1:] in (")", "]", "}"))):
+                piece = "{}%s{%s}" % (sign, script)  # m²° would be a double superscript; °C has no base
+            else:
+                piece = "%s{%s}" % (sign, script)
         elif c in _SIGNS:
             piece = _SIGNS[c]
         elif c in _MATH_SPACES:
             piece = _MATH_SPACES[c]
+        elif c.isspace():
+            piece = " "  # a line or paragraph separator, an ideographic space: spaces, as they were before
         elif c in _MISDRAWN or _no_glyph(c):
             raise FormulaError(TYPED_CHARACTER.format(c))
         else:
