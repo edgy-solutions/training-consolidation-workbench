@@ -12,6 +12,7 @@ A few LaTeX spellings mathtext lacks are rewritten to ones it draws, at draw tim
 never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\stackrel{a}{b} -> \\overset{a}{b};
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
 \\npreceq, \\nsucceq -> \\npreccurlyeq, \\nsucccurlyeq; \\textsf{a b} -> \\mathsf{a\\ b};
+\\surd -> the radical sign as a character, which STIXGeneral draws (mathtext has no name for it);
 \\tag{n} -> a trailing \\quad(n); \\ce{...} -> upright chemistry (see _ce). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
 l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
 \\mathop{X}\\limits, \\operatorname*{n} and \\int\\limits put scripts under and over (\\sum\\limits -> \\sum); bare \\mathop{X} -> {X},
@@ -165,6 +166,7 @@ _WORD = re.compile(r"\\([A-Za-z]+)(?![A-Za-z])")
 _RENAME = {"le": "leq", "ge": "geq", "tfrac": "frac", "bm": "boldsymbol",
            # PowerPoint's converter writes U+22E0 and U+22E1 as these; mathtext has the same glyphs under these names
            "npreceq": "npreccurlyeq", "nsucceq": "nsucccurlyeq"}
+_SURD = "\u221a"  # the radical sign alone, TeX's \surd: mathtext keeps it only for its own \sqrt
 # a command and the spaces after it, an escaped character, a script mark and the spaces after it, or spaces
 _SANS_SPACE = re.compile(r"(\\[A-Za-z]+)(\s*)|\\.|([\^_])\s*|\s+")
 _DROP = {"displaystyle", "textstyle", "nonumber"} | {
@@ -392,6 +394,8 @@ def _rewrite(tex: str) -> str:
             pos = operator[1]
         elif word in _RENAME:
             out.append("\\" + _RENAME[word])
+        elif word == "surd":
+            out.append(_SURD)
         elif word in _DROP:
             pass  # what follows a dropped word is never a letter, so nothing can join
         elif word in ("label", "color") and first:
