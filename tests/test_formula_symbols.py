@@ -41,6 +41,24 @@ def test_textsf_draws_as_mathsf(tex, same):
     assert render_formula(tex) == render_formula(same)
 
 
+@pytest.mark.parametrize("tex, same", [
+    (r"\textsf{ \alpha  and  \beta }", r"\mathsf{\alpha\ and\ \beta}"),  # the slide's "α and β"
+    (r"\textsf{ \alpha  b}", r"\mathsf{\alpha\ b}"),
+    (r"\textsf{a  \times  b}", r"\mathsf{a\ \times\ b}"),
+    (r"\textsf{a  \leq  b}", r"\mathsf{a\ \leq\ b}"),
+    (r"\textsf{x^ 2}", r"\mathsf{x^2}"),
+    (r"\boldsymbol{\textsf{F}}", r"\boldsymbol{\mathsf{F}}"),  # the converter's bold-italic sans-serif run
+    (r"\textsf{a \npreceq b}", r"\mathsf{a\ \npreccurlyeq b}"),
+])
+def test_textsf_draws_what_the_converter_writes(tex, same):
+    assert render_formula(tex) == render_formula(same)
+
+
+def test_textsf_rewrites_its_body():
+    assert F._rewrite(r"\textsf{a \npreceq b}") == r"\mathsf{a\ \npreccurlyeq b}"
+    assert F._rewrite(r"\boldsymbol{\textsf{F}}") == r"\boldsymbol{\mathsf{F}}"
+
+
 def test_textsf_keeps_its_spaces():
     assert _width(r"\textsf{a b}") > _width(r"\textsf{ab}")
     assert _width(r"\textsf{a   b}") == _width(r"\textsf{a b}")  # a run of spaces is one, as in text
@@ -55,6 +73,15 @@ def test_textsf_keeps_its_spaces():
     (r"a\ b", r"a\ b"),  # an escaped space stays one, not \\ (a line break)
     (r"a\,b", r"a\,b"),
     ("x_1 y", r"x_1\ y"),
+    # PowerPoint's converter pads each symbol with a space and keeps the slide's space too
+    (r" \alpha  and  \beta ", r"\alpha\ and\ \beta "),
+    (r" \alpha  b", r"\alpha\ b"),
+    (r"a  \times  b", r"a\ \times\ b"),
+    (r"a  \leq  b", r"a\ \leq\ b"),
+    (r"  \alpha", r"\ \alpha"),  # only one leading space is the converter's pad
+    ("x^ 2", "x^2"),
+    ("x_ {1} y", r"x_{1}\ y"),
+    (r"x\^ y", r"x\^\ y"),  # an escaped mark is a character, and keeps the space after it
 ])
 def test_sans_turns_spaces_into_drawn_spaces(body, sans):
     assert F._sans(body) == sans
