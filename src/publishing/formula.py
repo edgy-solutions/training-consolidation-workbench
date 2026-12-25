@@ -11,6 +11,7 @@ network. It covers fractions, roots, Greek letters, sub- and superscripts, accen
 A few LaTeX spellings mathtext lacks are rewritten to ones it draws, at draw time only (the stored link is
 never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\stackrel{a}{b} -> \\overset{a}{b};
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
+\\npreceq, \\nsucceq -> \\npreccurlyeq, \\nsucccurlyeq; \\textsf{a b} -> {\\mathsf{a\\ b}};
 \\tag{n} -> a trailing \\quad(n). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
 l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
 Spaces after ^ and _ are dropped, as TeX drops them (x^ {10} is x^{10}), except inside a \\text body,
@@ -105,7 +106,10 @@ def _message(e: Exception) -> str:
 
 
 _WORD = re.compile(r"\\([A-Za-z]+)(?![A-Za-z])")
-_RENAME = {"le": "leq", "ge": "geq", "tfrac": "frac", "bm": "boldsymbol"}
+_RENAME = {"le": "leq", "ge": "geq", "tfrac": "frac", "bm": "boldsymbol",
+           # PowerPoint's converter writes U+22E0 and U+22E1 as these; mathtext has the same glyphs under these names
+           "npreceq": "npreccurlyeq", "nsucceq": "nsucccurlyeq"}
+_SANS_SPACE = re.compile(r"(\\[A-Za-z]+)(\s*)|\\.|\s+")  # a command and its own spaces, an escaped character, or spaces
 _DROP = {"displaystyle", "textstyle", "nonumber"} | {
     f"{b}{s}" for b in ("big", "Big", "bigg", "Bigg") for s in ("", "l", "r")}
 
@@ -141,6 +145,16 @@ def _gap(out: list, tex: str, pos: int) -> str:
     return " " if tex[pos:pos + 1].isalpha() and _ENDS_IN_COMMAND.search("".join(out)) else ""
 
 
+def _sans(body: str) -> str:
+    """A \\textsf body for \\mathsf, which drops spaces: each run of spaces becomes one \\ , as text mode draws it,
+    except the spaces that end a command's name, which TeX drops."""
+    def one(m):
+        if m.group(1):
+            return m.group(1) + (" " if m.group(2) else "")
+        return m.group(0) if m.group(0).startswith("\\") else "\\ "
+    return _SANS_SPACE.sub(one, body)
+
+
 def _rewrite(tex: str) -> str:
     """Rewrite the simple LaTeX spellings mathtext lacks into ones it draws; anything unclear is left for mathtext to report."""
     out, tags, pos = [], [], 0
@@ -171,6 +185,9 @@ def _rewrite(tex: str) -> str:
         elif word == "stackrel" and second:
             out.append("\\overset{%s}{%s}" % (_rewrite(first[0]), _rewrite(second[0])))
             pos = second[1]
+        elif word == "textsf" and first:
+            out.append("{\\mathsf{%s}}" % _sans(_rewrite(first[0])))
+            pos = first[1]
         elif word in ("xrightarrow", "xleftarrow") and first:
             arrow = "rightarrow" if word == "xrightarrow" else "leftarrow"
             out.append("\\overset{%s}{\\%s}" % (_rewrite(first[0]), arrow))
