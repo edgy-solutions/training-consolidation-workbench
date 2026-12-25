@@ -9,7 +9,8 @@ from PIL import Image
 from src.publishing import formula as F
 from src.publishing.formula import render_formula
 
-OVERHANG = [r"\int", r"\oint", r"\iint", "V", r"U = 5\,V", r"\mathit{f}", r"a \int", r"\int\int"]
+OVERHANG = [r"\int", r"\oint", r"\iint", "V", r"U = 5\,V", r"\mathit{f}", r"a \int", r"\int\int",
+            r"\!f", r"\mathcal{F}", r"\sqrt{\int}", r"\frac{x}{\int}", r"x^{\int}"]  # \!f reaches the left edge
 ALIGNED = r"\begin{aligned} a &= b + c \\ d &= e \end{aligned}"
 ALIGNED_V = r"\begin{aligned} U &= 5\,V \end{aligned}"
 CLEAR = round(0.04 * F.DPI) - 1
