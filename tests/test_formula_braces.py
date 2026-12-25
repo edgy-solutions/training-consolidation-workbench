@@ -368,9 +368,23 @@ def refused(tex):
     r"x^{\underbrace{a}}", r"\mathop{x \underbrace{a}}\limits_{n}", r"\mathop{\underbrace{a} x}",
     r"{\mathop{\underbrace{a}}\limits_{n}}", r"x^\mathop{\underbrace{a}}", r"\textcolor{red}{\underbrace{a}}",
     r"\underbrace{b} + {\underbrace{a}}", r"a} \underbrace{b}",
+    r"\hat\underbrace{a}_{n}", r"\frac\overbrace{a}^{n}", r"\sqrt[3]\underbrace{a}_{n}",
 ])
 def test_a_brace_below_the_top_level_is_refused(tex):
     assert refused(tex) == PLACE
+
+
+@pytest.mark.parametrize("tex", [r"\alpha\underbrace{b}_{n}", r"\_\underbrace{a}_{n}"])
+def test_a_brace_after_what_takes_no_argument_draws(tex):
+    assert ink(render_formula(tex)).any()
+
+
+@pytest.mark.parametrize("bare,braced", [
+    (r"\underbrace{a+b}_\mathbb{N}", r"\underbrace{a+b}_{\mathbb{N}}"),
+    (r"\overbrace{a}^\frac{1}{2}", r"\overbrace{a}^{\frac{1}{2}}"),
+])
+def test_a_command_as_a_label_takes_its_arguments(bare, braced):
+    assert render_formula(bare) == render_formula(braced)
 
 
 @pytest.mark.parametrize("tex", [
@@ -437,3 +451,11 @@ def test_the_route_draws_the_deck_form_and_names_what_it_refuses():
     assert ok.content == render_formula(deck)
     bad = client.get(formula_link(r"\underbrace{a}^{n}"))
     assert bad.status_code == 422 and bad.json()["detail"] == SIDE
+
+
+@pytest.mark.parametrize("before,takes", [
+    ("x^", True), ("x_ ", True), (r"\_", False), (r"x\^ ", False), (r"\\_", True), (r"\_^", True),
+    (r"\hat ", True), (r"\frac", True), (r"\sqrt[3] ", True), (r"\alpha", False), (r"\hat{a}", False), ("", False),
+])
+def test_what_makes_the_next_thing_an_argument(before, takes):
+    assert F._takes_the_next(before) is takes

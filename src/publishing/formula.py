@@ -663,6 +663,19 @@ def _word_brace(word, tex, end):
     return m.group(1) == "over", group[0], limits.end() if limits else outer[1]
 
 
+# the end of the text before a brace: a ^ or _ that is not escaped, or a command word (\\sqrt may have its [...])
+_SCRIPT_MARK = re.compile(r"(?<!\\)(?:\\\\)*[\^_]\Z")
+_LAST_COMMAND = re.compile(r"\\(?:(sqrt) *\[[^\]]*\]|([A-Za-z]+))\Z")
+
+
+def _takes_the_next(before: str) -> bool:
+    """Whether what follows this text is an argument: of ^ or _, or of a command that takes one."""
+    before = before.rstrip()
+    command = _LAST_COMMAND.search(before)
+    return bool(_SCRIPT_MARK.search(before)
+                or (command and (command.group(1) or command.group(2)) in _ONE_ARG | _TWO_ARGS))
+
+
 def _split_braces(tex):
     """(texts, braces) of a formula with horizontal braces: len(texts) == len(braces) + 1."""
     texts, braces = [], []
@@ -684,7 +697,7 @@ def _split_braces(tex):
             continue
         over, body, at = found
         before = tex[start:i]
-        if depth or left or before.rstrip().endswith(("^", "_")):
+        if depth or left or _takes_the_next(before):
             raise FormulaError(BRACE_PLACE)
         name, mark = ("\\overbrace", "^") if over else ("\\underbrace", "_")
         if body is None:
