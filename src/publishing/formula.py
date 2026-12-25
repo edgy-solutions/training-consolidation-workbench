@@ -11,6 +11,7 @@ network. It covers fractions, roots, Greek letters, sub- and superscripts, accen
 A few LaTeX spellings mathtext lacks are rewritten to ones it draws, at draw time only (the stored link is
 never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\stackrel{a}{b} -> \\overset{a}{b};
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
+\\surd -> the radical sign as a character, which STIXGeneral draws (mathtext has no name for it);
 \\tag{n} -> a trailing \\quad(n). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
 l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
 Spaces after ^ and _ are dropped, as TeX drops them (x^ {10} is x^{10}), except inside a \\text body,
@@ -106,6 +107,7 @@ def _message(e: Exception) -> str:
 
 _WORD = re.compile(r"\\([A-Za-z]+)(?![A-Za-z])")
 _RENAME = {"le": "leq", "ge": "geq", "tfrac": "frac", "bm": "boldsymbol"}
+_SURD = "\u221a"  # the radical sign alone, TeX's \surd: mathtext keeps it only for its own \sqrt
 _DROP = {"displaystyle", "textstyle", "nonumber"} | {
     f"{b}{s}" for b in ("big", "Big", "bigg", "Bigg") for s in ("", "l", "r")}
 
@@ -156,6 +158,8 @@ def _rewrite(tex: str) -> str:
         pos = end
         if word in _RENAME:
             out.append("\\" + _RENAME[word])
+        elif word == "surd":
+            out.append(_SURD)
         elif word in _DROP:
             pass  # what follows a dropped word is never a letter, so nothing can join
         elif word in ("label", "color") and first:
