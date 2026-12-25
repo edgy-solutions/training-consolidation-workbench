@@ -11,10 +11,11 @@ network. It covers fractions, roots, Greek letters, sub- and superscripts, accen
 A few LaTeX spellings mathtext lacks are rewritten to ones it draws, at draw time only (the stored link is
 never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\stackrel{a}{b} -> \\overset{a}{b};
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
-\\tag{n} -> a trailing \\quad(n); \\substack{a \\\\ b} -> rows stacked with \\genfrac (at most MAX_ROWS). The
-stack's box holds a blank, which render_formula trims from the image (_trim) and an environment leaves out of its
-row spacing (_ink_measure); a \\left ... \\right pair still grows to cover it. Dropped: \\displaystyle,
-\\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
+\\tag{n} -> a trailing \\quad(n). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
+l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
+\\substack{a \\\\ b} is mathtext's own, with a strut before each row so that rows are evenly spaced and an empty
+row keeps its place. _rewrite splits the rows, drops a [..] after \\\\, limits them to MAX_ROWS and rewrites each
+one. A \\substack inside \\text is refused.
 Spaces after ^ and _ are dropped, as TeX drops them (x^ {10} is x^{10}), except inside a \\text body,
 where mathtext draws them (_tighten).
 
@@ -61,6 +62,8 @@ ONE_LINE = "One line only: insert each line of a multi-line formula as its own f
 STRAY_AMPERSAND = "An & next to an environment belongs inside it, in one of its cells."
 SUBSTACK_EMPTY = r"\substack needs rows, such as \substack{i<n \\ j<m}."
 SUBSTACK_ROWS = f"A \\substack can hold at most {MAX_ROWS} rows."
+SUBSTACK_TEXT = r"Put \substack outside \text: inside it, mathtext prints it as letters."
+STRUT = r"\phantom{(}\hspace{-0.3889}"  # starts every \substack row: mathtext spaces rows by their ink without it
 _AMPERSAND = re.compile(r"(?<!\\)&")  # \& is a printed ampersand
 _ENV_WORD = re.compile(r"\\(?:begin|end)(?![A-Za-z])")
 
@@ -92,6 +95,10 @@ def _clean(tex: str) -> str:
         if "\n" in tex or "\\\\" in _outside_substack(tex):
             raise FormulaError(ONE_LINE)
         # a one-line formula keeps a plain & as text, as before environments were drawn ("R & D")
+    for m in _TEXT.finditer(tex):
+        group = _group(tex, m.end())
+        if group and _substack_spans(group[0]):
+            raise FormulaError(SUBSTACK_TEXT)
     if "$" in tex:
         raise FormulaError("Leave out the $ signs inside the formula.")
     return tex
@@ -179,48 +186,6 @@ def _substack_rows(content: str) -> list:
     return rows
 
 
-def _has_stack(tex: str) -> bool:
-    """Whether tex holds a \\substack of two or more rows, at any depth."""
-    for _, _, content in _substack_spans(tex):
-        rows = _substack_rows(content)
-        if len(rows) > 1 or _has_stack(rows[0]):
-            return True
-    return False
-
-
-def _in_superscript(tex: str, i: int) -> bool:
-    """Whether the command at tex[i] is a superscript: right after a ^, or inside a group opened right after one
-    (x^ {a \\substack{..}} as well as x^{\\substack{..}}); the innermost group decides."""
-    if tex[:i].rstrip().endswith("^"):
-        return True
-    depth = 0
-    for j in range(i - 1, -1, -1):
-        c = tex[j]
-        if c in "{}" and j and tex[j - 1] == "\\":
-            continue  # \\{ and \\} are printed braces
-        if c == "}":
-            depth += 1
-        elif c == "{" and depth:
-            depth -= 1
-        elif c == "{":
-            return tex[:j].rstrip().endswith("^")
-    return False
-
-
-_STACK = r"\genfrac{}{}{0}{0}{%s}{%s}"  # one over the other, no rule, at the current size
-
-
-def _stack(rows: list, superscript: bool) -> str:
-    """rows, one over the other. Nesting with an empty item gives every row the same tight pitch, and leaves a
-    blank on the far side from the operator: below the rows in a subscript, above them in a superscript."""
-    if len(rows) == 1:
-        return "{%s}" % rows[0]
-    out = "{}"  # the empty item; mathtext refuses a bare {} as a genfrac argument, so G braces it again
-    for row in rows if superscript else reversed(rows):
-        out = _STACK % ((out, row) if superscript else (row, out))
-    return "{%s}" % out
-
-
 _ENDS_IN_COMMAND = re.compile(r"\\[A-Za-z]+$")
 
 
@@ -267,7 +232,7 @@ def _rewrite(tex: str) -> str:
                 raise FormulaError(SUBSTACK_EMPTY)
             if len(rows) > MAX_ROWS:
                 raise FormulaError(SUBSTACK_ROWS)
-            out.append(_stack([_rewrite(r) or "{}" for r in rows], _in_superscript(tex, m.start())))
+            out.append("\\substack{%s}" % r"\\".join(STRUT + _rewrite(r) for r in rows))
             pos = first[1]
         elif word in ("xrightarrow", "xleftarrow") and first:
             arrow = "rightarrow" if word == "xrightarrow" else "leftarrow"
@@ -471,22 +436,6 @@ def _measure(tex):
     return (w * k, (h - d) * k, d * k)
 
 
-@lru_cache(maxsize=256)
-def _ink_measure(tex):
-    """_measure, with height and depth cut to the ink: a \\substack's box holds a blank (_stack), which would
-    otherwise push the rows of an environment apart. Width and baseline are unchanged."""
-    from PIL import Image
-
-    w, h, d = _measure(tex)
-    image = Image.open(io.BytesIO(_render(tex))).convert("RGBA")
-    ink = image.getchannel("A").getbbox()
-    if not ink:
-        return (w, h, d)
-    pad, k = 0.04 * DPI, 72.0 / DPI  # savefig's pad, and points per pixel
-    above, below = max(0.0, ink[1] - pad) * k, max(0.0, image.height - pad - ink[3]) * k
-    return (w, max(0.0, h - above), max(0.0, d - below))
-
-
 # Invisible contents for the cases brace, found by search: \\left\\{ <contents> \\right. grows with what it holds, and
 # stacks of \\genfrac{}{}{0}{<style>}{\\phantom{..}}{\\phantom{..}} hold nothing but height. Consecutive entries are
 # at most 1.2 times apart from 0.9 em up (the first is the single \\phantom{x}); the tallest draws about 21 em.
@@ -551,11 +500,9 @@ def _compose(tex: str):
     cells = [[fix(c) for c in r] for r in rows]
     if kind == "aligned":
         cells = [["{}" + c if i % 2 and _BINARY_START.match(c) else c for i, c in enumerate(r)] for r in cells]
-    source_prefix, source_suffix = prefix, suffix
     prefix, suffix = fix(prefix), fix(suffix)
-    size = lambda drawn, source: _ink_measure(drawn) if _has_stack(source) else _measure(drawn)  # noqa: E731
-    metrics = [[size(c, s) for c, s in zip(rc, rs)] for rc, rs in zip(cells, rows)]
-    pm, sm = size(prefix, source_prefix), size(suffix, source_suffix)
+    metrics = [[_measure(c) for c in r] for r in cells]
+    pm, sm = _measure(prefix), _measure(suffix)
     brace = brace_tex = None
     if kind == "cases":
         _, top, bottom = _row_baselines(metrics)
@@ -594,28 +541,13 @@ def _render_environment(tex: str) -> bytes:
     return buf.getvalue()
 
 
-def _trim(png: bytes) -> bytes:
-    """png cut to its inked rows plus savefig's own padding, the width unchanged: tight bbox crops to the boxes
-    of the text, and a stack's box holds a blank."""
-    from PIL import Image
-
-    image = Image.open(io.BytesIO(png)).convert("RGBA")
-    ink = image.getchannel("A").getbbox()
-    if not ink:
-        return png
-    pad = round(0.04 * DPI)
-    buf = io.BytesIO()
-    image.crop((0, max(0, ink[1] - pad), image.width, min(image.height, ink[3] + pad))).save(
-        buf, format="PNG", dpi=(DPI, DPI))
-    return buf.getvalue()
-
-
 def render_formula(tex: str) -> bytes:
     """PNG bytes (transparent background, dark text) for one LaTeX expression; FormulaError when it can't."""
     tex = _clean(tex)
     try:
-        png = _render_environment(tex) if _is_environment(tex) else _render(_tighten(_rewrite(tex)))
-        return _trim(png) if _has_stack(tex) else png
+        if _is_environment(tex):
+            return _render_environment(tex)
+        return _render(_tighten(_rewrite(tex)))
     except FormulaError:
         raise
     except Exception as e:  # mathtext raises ValueError/ParseFatalException with a parser message
