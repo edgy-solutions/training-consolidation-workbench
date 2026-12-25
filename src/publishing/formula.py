@@ -33,6 +33,7 @@ message: \\boxed, \\underbrace/\\overbrace, \\SI and \\ce.
 """
 import io
 import re
+import threading
 from functools import lru_cache
 from typing import NamedTuple
 from urllib.parse import parse_qs, quote, urlparse
@@ -202,12 +203,19 @@ def _tighten(tex: str) -> str:
     return "".join(out)
 
 
+# matplotlib has one mathtext parser for the whole process, and the PNG route runs on a thread pool. Every parse here
+# holds this lock, with the reset before it, so one request can neither clear another's flag mid-parse nor share the
+# parser with it. Reentrant, so code that holds it may still call _measure.
+_PARSER = threading.RLock()
+
+
 def _fresh_parser():
     """Clear the flag that matplotlib's one shared mathtext parser leaves set when a parse fails.
 
     The parser sets _needs_space_after_subsuper on an operator such as \\log followed by _ or ^, and clears it only
     when a parse succeeds. After a refused formula (\\log_ for one), the next formula drawn would gain a thin space
-    after its first script, and _render's cache would keep that picture. Called before every parse here.
+    after its first script, and _render's cache would keep that picture. Called before every parse here, under
+    _PARSER.
     """
     from matplotlib.mathtext import MathTextParser
 
@@ -217,7 +225,7 @@ def _fresh_parser():
 
 @lru_cache(maxsize=256)
 def _render(tex: str) -> bytes:
-    with rc_context({"mathtext.fontset": "cm"}):
+    with _PARSER, rc_context({"mathtext.fontset": "cm"}):
         _fresh_parser()
         fig = Figure()
         fig.text(0, 0, f"${tex}$", fontsize=FONT_SIZE, color=COLOR)
@@ -370,7 +378,7 @@ def _measure(tex):
     from matplotlib.font_manager import FontProperties
     from matplotlib.mathtext import MathTextParser
 
-    with rc_context({"mathtext.fontset": "cm"}):
+    with _PARSER, rc_context({"mathtext.fontset": "cm"}):
         _fresh_parser()
         w, h, d, _, _ = MathTextParser("path").parse(f"${tex}$", dpi=DPI, prop=FontProperties(size=FONT_SIZE))
     k = 72.0 / DPI
@@ -476,7 +484,7 @@ def _figure(pieces):
 @lru_cache(maxsize=256)
 def _render_environment(tex: str) -> bytes:
     _, pieces = _compose(tex)
-    with rc_context({"mathtext.fontset": "cm"}):
+    with _PARSER, rc_context({"mathtext.fontset": "cm"}):
         _fresh_parser()
         buf = io.BytesIO()
         _figure(pieces).savefig(buf, format="png", dpi=DPI, transparent=True, bbox_inches="tight", pad_inches=0.04)
