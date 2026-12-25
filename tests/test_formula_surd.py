@@ -53,6 +53,7 @@ def test_the_stored_link_keeps_surd():
     (r"a^{\surd}", "a^{√}"),
     (r"\text{\surd}", r"\text{√}"),
     (r"\text{a \surd b}", r"\text{a √ b}"),
+    (r"\sum_{\substack{\surd i\\j}} x", r"\sum_{\substack{√ i\\j}} x"),  # a \substack row is rewritten too
 ])
 def test_surd_and_the_typed_sign_draw_alike(command, typed):
     assert render_formula(command) == render_formula(typed)
