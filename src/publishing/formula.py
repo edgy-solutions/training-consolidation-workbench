@@ -18,7 +18,8 @@ Spaces after ^ and _ are dropped, as TeX drops them (x^ {10} is x^{10}), except 
 where mathtext draws them (_tighten).
 
 \\underbrace{B} and \\overbrace{B}, with a label after _ or ^ (also as \\mathop{\\underbrace{B}}\\limits_{L}), are
-laid out here too: at the top level of a one-line formula, several side by side if wanted (_split_braces).
+laid out here too, and so is \\boxed{B}, a frame around B (no scripts after it): at the top level of a one-line
+formula, several side by side if wanted (_split_braces).
 
 Two environments are laid out here, not by mathtext (which has none): a formula is
 [prefix] \\begin{E} body \\end{E} [suffix] with E = aligned or cases, exactly one environment. Rows split on
@@ -34,8 +35,9 @@ starts a right-hand aligned cell is spaced as binary, as in TeX.
 Refused with a message of their own: other environments (matrix...), \\\\ outside an environment, & beside one,
 a second or nested environment, and an environment with nothing in any cell; an \\underbrace or \\overbrace that is
 not at the top level (inside braces, \\left...\\right or another brace, or as a script), that is in a formula with an
-environment, that has no {part} or an empty one, or whose label is missing or on the wrong side. Still refused with
-the parser's message: \\boxed, \\SI and \\ce.
+environment, that has no {part} or an empty one, or whose label is missing or on the wrong side; a \\boxed that is
+not at the top level or holds a brace or another \\boxed, that is in a formula with an environment, that has no
+{part} or an empty one, or that has _ or ^ after it. Still refused with the parser's message: \\SI and \\ce.
 """
 import io
 import os
@@ -113,8 +115,8 @@ def _message(e: Exception) -> str:
     last = re.sub(r"\s*\(at char \d+\), \(line:\d+, col:(\d+)\)", r" (at character \1)", last)
     last = re.sub(r"^\w*(Exception|Error): ", "", last)
     hint = ""
-    if "\\begin" in last or "\\boxed" in last:
-        hint = " The formula renderer has no \\boxed, and lays out only the aligned and cases environments."
+    if "\\begin" in last:
+        hint = " The formula renderer lays out only the aligned and cases environments."
     return f"Can't draw this formula: {last}.{hint}"
 
 
@@ -551,9 +553,10 @@ def _render_environment(tex: str) -> bytes:
     return buf.getvalue()
 
 
-# ---- horizontal braces ----------------------------------------------------------------------------------------
-# mathtext has neither \underbrace nor \overbrace, so the line is drawn with a blank of each block's width in it,
-# and B, the label and the brace are placed over that blank. The brace is TeX's: four tips from cmex10 and two rules.
+# ---- blocks: horizontal braces and boxes ----------------------------------------------------------------------
+# mathtext has no \underbrace, \overbrace or \boxed, so the line is drawn with a blank of each block's width in it,
+# and the block's parts are placed over that blank: B, then a brace and its label, or a frame. The brace is TeX's:
+# four tips from cmex10 and two rules. The frame is \fbox's: 3 pt of space inside a 0.4 pt rule, at 10 pt.
 
 SCRIPT = 0.7  # a label's size, as a share of FONT_SIZE: mathtext's script shrink
 BODY_GAP = 0.3  # body to brace ink, em
@@ -566,11 +569,40 @@ BRACE_PLACE = ("An \\underbrace or \\overbrace is drawn only at the top level of
 BRACE_ENVIRONMENT = "An \\underbrace or \\overbrace isn't drawn in a formula with an environment."
 BRACE_SIDE = "An \\underbrace takes its label below it, with _, and an \\overbrace above it, with ^."
 
+BOX_SEP = 0.3  # body to the inside of the frame, em
+BOX_RULE = 0.04  # the frame's thickness, em
+_BOX_COMMAND = re.compile(r"\\boxed(?![A-Za-z])")
+BOX_PLACE = ("A \\boxed is drawn only at the top level of a formula: not inside braces, \\frac, \\sqrt, "
+             "\\left…\\right or a brace, and not as a script.")
+BOX_ENVIRONMENT = "A \\boxed isn't drawn in a formula with an environment."
+BOX_PART = "A \\boxed needs its part in braces, such as \\boxed{x = 1}."
+BOX_EMPTY = "A \\boxed needs something in its braces."
+BOX_SCRIPT = "A \\boxed takes no _ or ^ after it."
+
 
 class Brace(NamedTuple):
     over: bool
     body: str
     label: str  # "" when there is none
+
+
+class Boxed(NamedTuple):
+    body: str
+
+
+class Box(NamedTuple):
+    """One frame with its body, in points; x from the block's left edge, y up from the line's baseline."""
+    width: float
+    body_x: float
+    bottom: float
+    top: float
+
+
+class Framed(NamedTuple):
+    x: float
+    width: float
+    bottom: float
+    top: float
 
 
 class Block(NamedTuple):
@@ -622,7 +654,7 @@ def _word_brace(word, tex, end):
 
 
 def _split_braces(tex):
-    """(texts, braces) of a formula with horizontal braces: len(texts) == len(braces) + 1."""
+    """(texts, blocks) of a formula with braces or boxes: len(texts) == len(blocks) + 1; a block is a Brace or Boxed."""
     texts, braces = [], []
     depth = left = start = i = 0
     while i < len(tex):
@@ -636,6 +668,24 @@ def _split_braces(tex):
             continue
         word, end = m.group(1), m.end()
         left += (word == "left") - (word == "right")
+        if word == "boxed":
+            before = tex[start:i]
+            if depth or left or before.rstrip().endswith(("^", "_")):
+                raise FormulaError(BOX_PLACE)
+            group = _group(tex, end)
+            if not group:
+                raise FormulaError(BOX_PART)
+            body, i = group
+            if not body.strip():
+                raise FormulaError(BOX_EMPTY)
+            if _BRACE_COMMAND.search(body) or _BOX_COMMAND.search(body):
+                raise FormulaError(BOX_PLACE)
+            if tex[i:].lstrip().startswith(("^", "_")):
+                raise FormulaError(BOX_SCRIPT)
+            texts.append(before)
+            braces.append(Boxed(body))
+            start = i
+            continue
         found = _word_brace(word, tex, end)
         if not found:
             i = end
@@ -658,6 +708,8 @@ def _split_braces(tex):
         label = (sup if over else sub) or ""
         if _BRACE_COMMAND.search(body) or _BRACE_COMMAND.search(label):
             raise FormulaError(BRACE_PLACE)
+        if _BOX_COMMAND.search(body) or _BOX_COMMAND.search(label):
+            raise FormulaError(BOX_PLACE)
         texts.append(before)
         braces.append(Brace(over, body, label))
         start = i
@@ -711,14 +763,42 @@ def _brace_path(width, over):
     return Path.make_compound_path(*parts)
 
 
+def _box(body):
+    """The Box around a body of (width, height, depth) in points."""
+    pad = (BOX_SEP + BOX_RULE) * EM
+    return Box(body[0] + 2 * pad, pad, -body[2] - pad, body[1] + pad)
+
+
+def _box_path(width, bottom, top):
+    """The frame as one path, in points from its left edge on the baseline: the outer rectangle, and the inner one
+    wound the other way so that the inside is left unfilled."""
+    rule = BOX_RULE * EM
+    outer = [(0, bottom), (width, bottom), (width, top), (0, top), (0, bottom)]
+    inner = [(rule, bottom + rule), (rule, top - rule), (width - rule, top - rule), (width - rule, bottom + rule),
+             (rule, bottom + rule)]
+    codes = [Path.MOVETO, Path.LINETO, Path.LINETO, Path.LINETO, Path.CLOSEPOLY]
+    return Path.make_compound_path(Path(outer, codes), Path(inner, codes))
+
+
 def _compose_braces(tex):
-    """(texts, braces) of a formula with horizontal braces: what _brace_figure draws and where."""
+    """(texts, blocks) of a formula with braces or boxes: what _brace_figure draws and where."""
     if _is_environment(tex):
-        raise FormulaError(BRACE_ENVIRONMENT)
+        raise FormulaError(BRACE_ENVIRONMENT if _BRACE_COMMAND.search(tex) else BOX_ENVIRONMENT)
     segments, found = _split_braces(tex)
     fix = lambda s: _tighten(_rewrite(s)) if s.strip() else ""  # noqa: E731
     line, texts, braces = fix(segments[0]), [], []
     for brace, after in zip(found, segments[1:]):
+        if isinstance(brace, Boxed):
+            body = fix(brace.body)
+            bm = _measure(body)
+            if bm[0] <= 0:  # blanks only, such as {} or a lone \displaystyle
+                raise FormulaError(BOX_EMPTY)
+            box = _box(bm)
+            x = _measure(line + "{}")[0]
+            texts.append(Text("body", body, x + box.body_x, 0.0, FONT_SIZE, bm))
+            braces.append(Framed(x, box.width, box.bottom, box.top))
+            line += "{\\hspace{%.4f}}" % (box.width / EM) + fix(after)
+            continue
         body, label = fix(brace.body), fix(brace.label)
         bm = _measure(body)
         lm = _measure(label, size=FONT_SIZE * SCRIPT) if label else None
@@ -733,14 +813,18 @@ def _compose_braces(tex):
 
 
 def _brace_figure(texts, braces):
-    """A figure with the texts and braces at their places, in figure coordinates (see _figure)."""
+    """A figure with the texts, braces and frames at their places, in figure coordinates (see _figure)."""
     fig = Figure()
     w_in, h_in = fig.get_size_inches()
     for t in texts:
         fig.text(t.x / 72 / w_in, t.y / 72 / h_in, f"${t.text}$", fontsize=t.fontsize, color=COLOR, va="baseline")
     for b in braces:
-        points = Affine2D().translate(b.x, b.y).scale(1 / 72 / w_in, 1 / 72 / h_in)
-        fig.add_artist(PathPatch(_brace_path(b.width, b.over), transform=points + fig.transFigure,
+        if isinstance(b, Framed):
+            path, y = _box_path(b.width, b.bottom, b.top), 0.0
+        else:
+            path, y = _brace_path(b.width, b.over), b.y
+        points = Affine2D().translate(b.x, y).scale(1 / 72 / w_in, 1 / 72 / h_in)
+        fig.add_artist(PathPatch(path, transform=points + fig.transFigure,
                                  facecolor=COLOR, edgecolor="none", linewidth=0))
     return fig
 
@@ -759,7 +843,7 @@ def render_formula(tex: str) -> bytes:
     """PNG bytes (transparent background, dark text) for one LaTeX expression; FormulaError when it can't."""
     tex = _clean(tex)
     try:
-        if _BRACE_COMMAND.search(tex):
+        if _BRACE_COMMAND.search(tex) or _BOX_COMMAND.search(tex):
             return _render_braces(tex)
         if _is_environment(tex):
             return _render_environment(tex)
