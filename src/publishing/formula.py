@@ -13,7 +13,8 @@ never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\st
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
 \\tag{n} -> a trailing \\quad(n). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
 l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
-\\mathop{X}\\limits, \\operatorname*{n} and \\int\\limits put scripts under and over (\\sum\\limits -> \\sum); bare \\mathop{X} -> {X}.
+\\mathop{X}\\limits, \\operatorname*{n} and \\int\\limits put scripts under and over (\\sum\\limits -> \\sum); bare \\mathop{X} -> {X},
+but a \\mathop name of two or more letters becomes \\operatorname.
 Spaces after ^ and _ are dropped, as TeX drops them (x^ {10} is x^{10}), except inside a \\text body,
 where mathtext draws them (_tighten).
 
@@ -162,10 +163,31 @@ _OVERUNDER = frozenset("sum prod coprod bigcap bigcup bigsqcup bigvee bigwedge b
                        "lim liminf limsup sup max min".split())
 _LIMITS = re.compile(r" *\\limits(?![A-Za-z]) *")
 _SCRIPT_ARG = re.compile(r"\\[A-Za-z]+|[^ {}\\^_]")  # a script's argument without braces
+# the command words that take arguments, by how many braced ones (\\sqrt also an optional [...] first)
+_TWO_ARGS = frozenset("frac dfrac tfrac binom overset underset stackrel".split())
+_ONE_ARG = frozenset("sqrt mathbb mathrm mathbf mathit mathsf mathtt mathcal mathfrak mathscr text textrm textit textbf "
+                     "textsf texttt operatorname overline underline hat bar vec tilde dot ddot widehat widetilde acute "
+                     "grave breve check".split())
+_OPTIONAL_ARG = re.compile(r" *\[[^\]]*\]")
+# a \mathop body that begins as a function's name: two or more letters, alone, braced or in \mathrm
+_NAME = re.compile(r"(?:(?:\\mathrm *)?\{([A-Za-z]{2,})\}|([A-Za-z]{2,}))")
+
+
+def _argument_end(s: str, word: str, i: int):
+    """The index after the arguments of the command word ending at s[i]; None if a required one is missing."""
+    if word == "sqrt":
+        option = _OPTIONAL_ARG.match(s, i)
+        i = option.end() if option else i
+    for _ in range(2 if word in _TWO_ARGS else 1 if word in _ONE_ARG else 0):
+        group = _group(s, i)
+        if not group:
+            return None
+        i = group[1]
+    return i
 
 
 def _scripts(s: str, i: int):
-    """(sub or None, sup or None, index after) of at most one _ and one ^ from s[i]; None if one has no argument."""
+    """(sub or None, sup or None, index after) of at most one _ and one ^ from s[i]; None if one lacks an argument."""
     found, end = {}, i
     while True:
         while s[i:i + 1] == " ":
@@ -185,8 +207,22 @@ def _scripts(s: str, i: int):
             arg = _SCRIPT_ARG.match(s, i)
             if not arg:
                 return None
-            found[mark], end = arg.group(0), arg.end()
+            end = _argument_end(s, arg.group(0)[1:], arg.end()) if arg.group(0)[0] == "\\" else arg.end()
+            if end is None:
+                return None
+            found[mark] = s[i:end]
         i = end
+
+
+def _name(body: str):
+    """(\\operatorname{L}, its scripts as _{sub}^{sup}) when a \\mathop body is a name L; None otherwise."""
+    body = body.strip(" ")
+    name = _NAME.match(body)
+    scripts = _scripts(body, name.end()) if name else None
+    if scripts is None or scripts[2] != len(body):
+        return None
+    tail = "".join("%s{%s}" % (mark, _rewrite(arg)) for mark, arg in zip("_^", scripts) if arg is not None)
+    return "\\operatorname{%s}" % (name.group(1) or name.group(2)), tail
 
 
 def _operator(word: str, tex: str, end: int):
@@ -198,9 +234,15 @@ def _operator(word: str, tex: str, end: int):
         if not group:
             return None
         body, at = group
+        name = _name(body) if word == "mathop" else None
         limits = _LIMITS.match(tex, at)
         if not limits and not star:
-            return ("{%s}" % _rewrite(body), at) if word == "mathop" else None
+            if word != "mathop":
+                return None
+            if name:
+                operator, tail = name
+                return ("{%s}" % (operator + tail) if tail else operator), at
+            return "{%s}" % _rewrite(body), at
     else:
         limits = _LIMITS.match(tex, end)
         if not limits:
@@ -212,7 +254,7 @@ def _operator(word: str, tex: str, end: int):
         return None
     sub, sup, after = scripts
     if word == "mathop":
-        x = _rewrite(body)
+        x = "".join(name) if name else _rewrite(body)
     elif word == "operatorname":
         x = "\\operatorname{%s}" % _rewrite(body)
     else:
@@ -653,6 +695,19 @@ def _word_brace(word, tex, end):
     return m.group(1) == "over", group[0], limits.end() if limits else outer[1]
 
 
+# the end of the text before a brace: a ^ or _ that is not escaped, or a command word (\\sqrt may have its [...])
+_SCRIPT_MARK = re.compile(r"(?<!\\)(?:\\\\)*[\^_]\Z")
+_LAST_COMMAND = re.compile(r"\\(?:(sqrt) *\[[^\]]*\]|([A-Za-z]+))\Z")
+
+
+def _takes_the_next(before: str) -> bool:
+    """Whether what follows this text is an argument: of ^ or _, or of a command that takes one."""
+    before = before.rstrip()
+    command = _LAST_COMMAND.search(before)
+    return bool(_SCRIPT_MARK.search(before)
+                or (command and (command.group(1) or command.group(2)) in _ONE_ARG | _TWO_ARGS))
+
+
 def _split_braces(tex):
     """(texts, blocks) of a formula with braces or boxes: len(texts) == len(blocks) + 1; a block is a Brace or Boxed."""
     texts, braces = [], []
@@ -692,7 +747,7 @@ def _split_braces(tex):
             continue
         over, body, at = found
         before = tex[start:i]
-        if depth or left or before.rstrip().endswith(("^", "_")):
+        if depth or left or _takes_the_next(before):
             raise FormulaError(BRACE_PLACE)
         name, mark = ("\\overbrace", "^") if over else ("\\underbrace", "_")
         if body is None:
