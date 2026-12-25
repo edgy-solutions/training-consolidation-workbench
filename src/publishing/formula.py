@@ -725,7 +725,7 @@ def _split_braces(tex):
         left += (word == "left") - (word == "right")
         if word == "boxed":
             before = tex[start:i]
-            if depth or left or before.rstrip().endswith(("^", "_")):
+            if depth or left or _takes_the_next(before):
                 raise FormulaError(BOX_PLACE)
             group = _group(tex, end)
             if not group:

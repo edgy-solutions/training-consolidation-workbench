@@ -213,6 +213,19 @@ def test_a_box_below_the_top_level_is_refused(tex):
 
 
 @pytest.mark.parametrize("tex", [
+    r"\hat\boxed{x}", r"\hat \boxed{x}", r"\sqrt\boxed{x}", r"\sqrt[3]\boxed{x}", r"\frac\boxed{a}{b}",
+    r"\mathbb \boxed{R}", r"\operatorname\boxed{f}",
+])
+def test_a_box_as_the_argument_of_a_command_is_refused(tex):
+    refused(tex, PLACE)
+
+
+@pytest.mark.parametrize("tex", [r"x\_\boxed{y}", r"a \cdot \boxed{b}", r"\alpha\boxed{b}", r"x\^ \boxed{y}"])
+def test_a_box_after_an_escaped_mark_or_a_symbol_is_drawn(tex):
+    assert render_formula(tex).startswith(b"\x89PNG")
+
+
+@pytest.mark.parametrize("tex", [
     r"\boxed{a} \begin{aligned} b \end{aligned}",
     r"\begin{cases} \boxed{a} & b \end{cases}",
     r"\begin{aligned} a &= \boxed{b} \\ c &= d \end{aligned}",
