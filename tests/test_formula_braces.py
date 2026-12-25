@@ -481,3 +481,75 @@ def test_the_route_draws_the_deck_form_and_names_what_it_refuses():
 ])
 def test_what_makes_the_next_thing_an_argument(before, takes):
     assert F._takes_the_next(before) is takes
+
+
+# #60's guard on matplotlib's one shared parser reaches the brace pictures too (see test_formula_parser_state).
+BRACED = [r"\underbrace{x^2 + 1}_{n}", r"\overbrace{a_1 + b}^{k} + c"]
+
+
+@pytest.mark.parametrize("bad", [r"\log_", r"\sin_", r"\max^"])
+@pytest.mark.parametrize("good", BRACED)
+def test_a_refused_formula_does_not_change_the_next_brace_picture(bad, good):
+    # _measure's cache is left filled, so the brace picture's own drawing is the first parse after the refused one
+    F._render_braces.cache_clear()
+    F._measure.cache_clear()
+    before = render_formula(good)
+    F._render_braces.cache_clear()
+    with pytest.raises(FormulaError):
+        render_formula(bad)
+    assert render_formula(good) == before
+
+
+def test_brace_pictures_drawn_on_eight_threads_match_those_drawn_on_one():
+    from concurrent.futures import ThreadPoolExecutor
+
+    def draw(tex):
+        try:
+            return render_formula(tex)
+        except FormulaError as e:
+            return f"refused: {e}"
+
+    formulas = []
+    for n in range(60):
+        formulas += [rf"\underbrace{{\log_2 y + {n}}}_{{n}}", rf"\log_2 x + {n}", r"\log_"]
+
+    def clear():
+        F._render.cache_clear()
+        F._render_braces.cache_clear()
+        F._measure.cache_clear()
+
+    clear()
+    alone = [draw(t) for t in formulas]
+    clear()
+    with ThreadPoolExecutor(8) as pool:
+        together = list(pool.map(draw, formulas))
+    assert [t for t, a, b in zip(formulas, alone, together) if a != b] == []
+
+
+@pytest.mark.parametrize("typed,latex", [
+    (r"\underbrace{x²}_{n}", r"\underbrace{x^{2}}_{n}"),
+    (r"\overbrace{a ± b}^{k}", r"\overbrace{a \pm b}^{k}"),
+    (r"\underbrace{a + b}_{n²}", r"\underbrace{a + b}_{n^{2}}"),
+    (r"\underbrace{\textsf{a b}}_{n}", r"\underbrace{\mathsf{a\ b}}_{n}"),
+])
+def test_a_brace_formula_gets_the_typed_and_textsf_rewrites(typed, latex):
+    # #65's typed characters and #61's \textsf reach the brace path as they reach the others
+    assert render_formula(typed) == render_formula(latex)
+
+
+@pytest.mark.parametrize("tex,role", [
+    (r"\underbrace{x}_{\substack{i\\j}}", "label"),
+    (r"\overbrace{a+b}^{\substack{1\\2}}", "label"),
+    (r"\underbrace{\sum_{\substack{i\\j}} x_{ij}}_{n}", "body"),
+])
+def test_a_stack_in_a_brace_keeps_its_struts(tex, role):
+    # #64's \substack reaches a brace's part and label through _rewrite, with a strut before each row
+    texts, _ = F._compose_braces(F._typed(F._clean(tex)))
+    (text,) = [t.text for t in texts if t.role == role and "substack" in t.text]
+    assert text.count(r"\substack{" + F.STRUT) == 1 and text.count(F.STRUT) == 2
+    assert render_formula(tex).startswith(b"\x89PNG")
+
+
+def test_an_empty_stack_in_a_brace_label_is_refused():
+    with pytest.raises(FormulaError, match=r"\\substack needs rows"):
+        render_formula(r"\underbrace{x}_{\substack{}}")

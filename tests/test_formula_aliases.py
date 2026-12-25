@@ -59,7 +59,7 @@ def test_route_and_export_draw_an_alias():
 
 @pytest.mark.parametrize("tex,says", [
     (r"\begin{matrix} a & b \end{matrix}", "environments"),
-    (r"\SI{1}{m}", r"\SI"),
+    (r"\cancel{x}", r"\cancel"),
     ("a \\\\ b", "One line only"),
 ])
 def test_still_refused_with_the_existing_messages(tex, says):

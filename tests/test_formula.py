@@ -44,7 +44,7 @@ def test_pasted_math_delimiters_are_dropped(wrapped):
 
 @pytest.mark.parametrize("tex,says", [
     (r"\begin{matrix} a & b \end{matrix}", "environments"),
-    (r"\SI{1}{m}", r"\SI"),
+    (r"\cancel{x}", r"\cancel"),
     (r"\frac{1}{2", "Expected"),
     (r"\foo{x}", r"Unknown symbol: \foo"),
     ("", "Type a formula"),
@@ -83,7 +83,7 @@ def test_the_export_resolver_draws_formulas_and_passes_everything_else_on():
     resolve = with_formulas(lambda ref: seen.append(ref) or b"asset")
     assert resolve(formula_link(r"F_n = \sqrt{K/M}")).startswith(b"\x89PNG")
     assert resolve("abcdef012345--fig.png") == b"asset"
-    assert resolve(formula_link(r"\SI{1}{m}")) is None  # reported like any image it couldn't resolve
+    assert resolve(formula_link(r"\cancel{x}")) is None  # reported like any image it couldn't resolve
     assert seen == ["abcdef012345--fig.png"]
 
 
@@ -131,7 +131,7 @@ def test_formulas_merge_into_one_stacked_link_but_not_with_another_image():
     assert stacked.height > one.height + two.height
     assert with_formulas(lambda ref: None)(merged) == render_stack([a, b])
     with pytest.raises(FormulaError):
-        render_stack([a, r"\SI{1}{m}"])
+        render_stack([a, r"\cancel{x}"])
 
 
 def _deck_with(tmp_path, extra_markdown):
