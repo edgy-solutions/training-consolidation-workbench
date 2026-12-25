@@ -161,6 +161,7 @@ _UNITS = {
 PREFIX_ALONE = r"A prefix such as \kilo needs a unit after it, such as \kilo\metre."
 MISPLACED_QUALIFIER = r"\per needs a unit after it; \squared, \cubed and \tothe need one before."
 PRE_UNIT = r"A unit before the number isn't drawn; write it outside \SI."
+TEXT_MATH = r"Put \num, \si, \unit, \SI and \qty outside \text, as in \text{about } \SI{3}{\metre}."
 
 
 def _unknown_unit(what: str) -> FormulaError:
@@ -340,6 +341,28 @@ def _siunitx(word: str, tex: str, pos: int):
     return "{%s}" % gap.join(parts), pos
 
 
+_IN_TEXT = tuple(_SIUNITX)  # commands that draw math: inside a \text, mathtext would print their rewrite as letters
+
+
+def _text_pieces(body: str):
+    r"""[(source, is_math)] of a \text body, split around each _IN_TEXT command at its top level, so the command is
+    drawn between two \text pieces; None when there is none. One nested deeper in braces is refused with TEXT_MATH."""
+    pieces, pos = [], 0
+    for m in _WORD.finditer(body):
+        before = body[:m.start()]
+        if m.group(1) not in _IN_TEXT or (len(before) - len(before.rstrip("\\"))) % 2 or m.start() < pos:
+            continue  # another word, an escaped one, or one inside a command already taken
+        plain = re.sub(r"\\.", "", body[pos:m.start()])  # escaped braces are printed, not groups
+        if plain.count("{") != plain.count("}"):
+            raise FormulaError(TEXT_MATH)
+        end = _siunitx(m.group(1), body, m.end())[1]  # a missing argument is refused with the command's own message
+        pieces += [(body[pos:m.start()], False), (body[m.start():end], True)]
+        pos = end
+    if not pieces:
+        return None
+    return pieces + [(body[pos:], False)]
+
+
 def _rewrite(tex: str) -> str:
     """Rewrite the simple LaTeX spellings mathtext lacks into ones it draws; anything unclear is left for mathtext to report."""
     out, tags, pos = [], [], 0
@@ -370,6 +393,9 @@ def _rewrite(tex: str) -> str:
         elif word == "textcolor" and second:
             out.append("{" + _rewrite(second[0]) + "}")  # braces keep a script's argument whole
             pos = second[1]
+        elif word == "text" and first and (pieces := _text_pieces(first[0])):
+            out.append("".join(_rewrite(p) if math else "\\text{%s}" % _rewrite(p) for p, math in pieces if p))
+            pos = first[1]
         elif word == "stackrel" and second:
             out.append("\\overset{%s}{%s}" % (_rewrite(first[0]), _rewrite(second[0])))
             pos = second[1]

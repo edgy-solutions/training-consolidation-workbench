@@ -33,6 +33,12 @@ MPS2 = r"{9.81\,\mathrm{m}\,\mathrm{s}^{-2}}"
     (r"\SI{20}{\degreeCelsius}", r"{20\,{}^{\circ}\mathrm{C}}"),  # but a degree Celsius keeps its space
     (r"\si{\square\degree}", r"{{^{\circ}}^{2}}"),
     (r"\si{\arcminute\arcsecond}", r"{^{\prime}\,^{\prime\prime}}"),
+    # inside \text, mathtext would print the rewrite as letters, so the text is split round the command
+    (r"\text{about \SI{3}{\metre} away}", r"\text{about }{3\,\mathrm{m}}\text{ away}"),
+    (r"\text{\num{6.02e23} atoms}", r"{6.02\times10^{23}}\text{ atoms}"),
+    (r"\text{at \SI[a=b]{45}{\degree}}", r"\text{at }{45^{\circ}}"),
+    (r"\text{in \si{m} or \unit{s}}", r"\text{in }{\mathrm{m}}\text{ or }{\mathrm{s}}"),
+    (r"x+\text{a \qty{1}{J}}", r"x+\text{a }{1\,\mathrm{J}}"),
 ])
 def test_a_siunitx_command_draws_the_same_picture(alias, canonical):
     assert render_formula(alias) == render_formula(canonical)
@@ -68,6 +74,11 @@ def test_a_siunitx_command_draws_the_same_picture(alias, canonical):
     (r"a=\SI{1}{m}b", r"a={1\,\mathrm{m}}b"),
     (r"\textcolor{red}{\si{m}}", r"{{\mathrm{m}}}"),
     (r"\sin x \sim \sigma", r"\sin x \sim \sigma"),
+    (r"\text{about \SI{3}{\metre}}", r"\text{about }{3\,\mathrm{m}}"),
+    (r"\text{a \le \si{m}}", r"\text{a \leq }{\mathrm{m}}"),  # the text is rewritten as before
+    (r"\text{a b}", r"\text{a b}"),
+    (r"\text{\{ \SI{1}{m}}", r"\text{\{ }{1\,\mathrm{m}}"),  # an escaped brace is printed, not a group
+    (r"\text{at \SI[x=\num]{1}{m}}", r"\text{at }{1\,\mathrm{m}}"),  # a word in a command's option is its own
 ])
 def test_the_rewrite(tex, rewritten):
     assert _rewrite(tex) == rewritten
@@ -76,6 +87,7 @@ def test_the_rewrite(tex, rewritten):
 PREFIX = r"A prefix such as \kilo needs a unit after it, such as \kilo\metre."
 QUALIFIER = r"\per needs a unit after it; \squared, \cubed and \tothe need one before."
 PRE_UNIT = r"A unit before the number isn't drawn; write it outside \SI."
+TEXT_MATH = r"Put \num, \si, \unit, \SI and \qty outside \text, as in \text{about } \SI{3}{\metre}."
 NEEDS_SI = r"\SI needs a number and a unit, such as \SI{9.81}{\metre\per\second\squared}."
 NEEDS_QTY = r"\qty needs a number and a unit, such as \qty{9.81}{\metre\per\second\squared}."
 NEEDS_si = r"\si needs a unit, such as \si{\metre\per\second}."
@@ -115,6 +127,9 @@ def unknown(what):
     (r"\num x", NEEDS_NUM),
     (r"\SI{1}[k]{m}", PRE_UNIT),
     (r"\SI[a=b][k]{1}{m}", PRE_UNIT),
+    (r"\text{a {\SI{1}{m}}}", TEXT_MATH),
+    (r"\text{a \mbox{\num{2}}}", TEXT_MATH),
+    (r"\text{a \SI{1}}", NEEDS_SI),
 ])
 def test_what_is_refused_says_why(tex, says):
     with pytest.raises(FormulaError, match=f"^{re.escape(says)}$"):
