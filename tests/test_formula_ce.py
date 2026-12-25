@@ -108,6 +108,8 @@ def test_a_ce_inside_text_is_drawn_between_two_text_pieces():
     assert _rewrite(r"\text{\ce{H2O}}") == r"{\mathrm{H}_{2}\mathrm{O}}"
     assert _rewrite(r"\text{a b}") == r"\text{a b}"
     assert _rewrite(r"\text{a \le \ce{H2}}") == r"\text{a \leq }{\mathrm{H}_{2}}"  # the text is rewritten as before
+    # a \ce inside the one taken is part of it
+    assert _rewrite(r"\text{a \ce{A ->[$\ce{B}$] C}}") == r"\text{a }" + _rewrite(r"\ce{A ->[$\ce{B}$] C}")
 
 
 def test_an_escaped_dollar_inside_math_in_ce_is_kept():
