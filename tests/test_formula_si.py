@@ -3,7 +3,8 @@ import re
 
 import pytest
 
-from src.publishing.formula import FormulaError, _rewrite, _text_pieces, formula_link, render_formula, tex_from_ref
+from src.publishing.formula import (TEXT_CHARACTER, TEXT_MATH, UNIT_FRACTION, FormulaError, _rewrite, _text_pieces,
+                                    formula_link, render_formula, tex_from_ref)
 
 MPS2 = r"{9.81\,\mathrm{m}\,\mathrm{s}^{-2}}"
 
@@ -54,6 +55,17 @@ MPS2 = r"{9.81\,\mathrm{m}\,\mathrm{s}^{-2}}"
     (r"\SI{5}{m²}", r"\SI{5}{m^{2}}"),
     (r"\SI{5}{m³}", r"\SI{5}{m^3}"),
     (r"\SI{3}{m s⁻¹}", r"\SI{3}{m s^{-1}}"),
+    (r"\SI{5}{m₂}", r"\SI{5}{m_{2}}"),
+    (r"\SI{3}{m·s⁻¹}", r"3\,\mathrm{m}\cdot\mathrm{s}^{-1}"),  # a typed middle dot is the product it stands for
+    ("\\SI{3}{m\u2219s\u207b\u00b9}", r"3\,\mathrm{m}\cdot\mathrm{s}^{-1}"),
+    ("\\SI{5}{\u00b5\\metre}", r"\SI{5}{\micro\metre}"),  # a typed µ before a unit command is its prefix
+    (r"\SI{5}{\mu m}", r"\SI{5}{\micro\metre}"),
+    (r"\SI{5}{\mu\metre}", r"\SI{5}{\micro\metre}"),
+    (r"\SI{5±1}{m}", r"\SI{5 \pm 1}{\metre}"),
+    (r"\num{5±1}", r"\num{5 \pm 1}"),
+    (r"\text{at \SI{20}{°C}}", r"\text{at \SI{20}{\degreeCelsius}}"),  # a command in \text keeps the math rules
+    (r"\text{water \ce{H₂O}}", r"\text{water \ce{H2O}}"),
+    ("\\text{about \\SI{5}{\u00b5m}}", r"\text{about \SI{5}{\micro\metre}}"),
     (r"\num{1.5 \pm 0.2 e4}", r"(1.5 \pm 0.2) \times 10^{4}"),
     (r"\num{1.5 +- 0.2 e4}", r"(1.5 \pm 0.2) \times 10^{4}"),
     (r"\SI{5}{\kilogram}", r"\SI{5}{\kilo\gram}"),
@@ -61,6 +73,14 @@ MPS2 = r"{9.81\,\mathrm{m}\,\mathrm{s}^{-2}}"
     (r"\si{\um}", r"\si{\micro\metre}"),
     (r"\SI{9.81}{\m\per\s\squared}", r"\SI{9.81}{\metre\per\second\squared}"),
     (r"\si{\kHz}", r"\si{\kilo\hertz}"),
+    (r"\si{\MHz}", r"\si{\mega\hertz}"),
+    (r"\si{\mW}", r"\si{\milli\watt}"),
+    (r"\si{\us}", r"\si{\micro\second}"),
+    (r"\si{\nm}", r"\si{\nano\metre}"),
+    (r"\num{2e3 \pm 1e2}", r"2\times10^{3}\pm1\times10^{2}"),  # each number has its own exponent: no brackets
+    (r"\num{\gtrsim e3}", r"\gtrsim 10^{3}"),  # after a relation, the exponent stands alone
+    (r"\num{\lesssim e3}", r"\lesssim 10^{3}"),
+    (r"\num{\le e3}", r"\le 10^{3}"),
     (r"\num{1,000}", r"1{,}000"),
     (r"\SI{1e3}{\degree}", r"1\times10^{3}{}^{\circ}"),
     (r"\num{\pi e3}", r"\pi\times10^{3}"),
@@ -135,7 +155,6 @@ def test_the_rewrite(tex, rewritten):
 PREFIX = r"A prefix such as \kilo needs a unit after it, such as \kilo\metre."
 QUALIFIER = r"\per needs a unit after it; \squared, \cubed and \tothe need one before."
 PRE_UNIT = r"A unit before the number isn't drawn; write it outside \SI."
-TEXT_MATH = r"Put \num, \si, \unit, \SI and \qty outside \text, as in \text{about } \SI{3}{\metre}."
 NEEDS_SI = r"\SI needs a number and a unit, such as \SI{9.81}{\metre\per\second\squared}."
 NEEDS_QTY = r"\qty needs a number and a unit, such as \qty{9.81}{\metre\per\second\squared}."
 NEEDS_si = r"\si needs a unit, such as \si{\metre\per\second}."
@@ -185,11 +204,12 @@ def unknown(what):
     (r"\text{a {\SI{1}{m}}}", TEXT_MATH),
     (r"\text{a \mbox{\num{2}}}", TEXT_MATH),
     (r"\text{a \SI{1}}", NEEDS_SI),
-    (r"\SI{5}{m₂}", unreadable("₂")),
-    (r"\si{½m}", unreadable("½")),
+    (r"\si{½m}", UNIT_FRACTION),
     (r"\si{\kilo\kg}", SHORT_PREFIX),
     (r"\si{m^{é}}", unreadable("é")),
-    (r"\si{m_½}", unreadable("½")),
+    (r"\si{m_½}", UNIT_FRACTION),
+    (r"\text{at ° \SI{20}{°C}}", TEXT_CHARACTER.format("°")),  # the text around the command keeps the text rules
+    (r"\si{m·\second}", unknown("m")),  # typed units and unit commands do not mix, as in \si{m\second}
     (r"\si{\metre\per\squared\second}", QUALIFIER),
     (r"\si{\square\per\metre}", QUALIFIER),
 ])
