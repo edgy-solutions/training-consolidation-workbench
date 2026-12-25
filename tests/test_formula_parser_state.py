@@ -53,6 +53,20 @@ def test_a_refused_formula_does_not_change_the_next_environment(bad, good):
     assert render_formula(good) == before
 
 
+MATRIX = r"\begin{pmatrix} \log_2 x & b \\ c & d \end{pmatrix}^{T}"  # its first cell has a script after an operator
+
+
+@pytest.mark.parametrize("bad", REFUSED)
+def test_a_refused_formula_does_not_change_the_next_matrix(bad):
+    # with _measure's cache left filled, the matrix's delimiters (_glyphs) are the first parse after the refused one
+    _clear()
+    before = render_formula(MATRIX)
+    F._render_environment.cache_clear()
+    with pytest.raises(FormulaError):
+        render_formula(bad)
+    assert render_formula(MATRIX) == before
+
+
 @pytest.mark.parametrize("bad", REFUSED)
 def test_a_refused_formula_does_not_change_the_next_measure(bad):
     F._measure.cache_clear()
@@ -75,7 +89,8 @@ def _many():
     out = []
     for n in range(100):
         out += [rf"\log_2 y+{n}", rf"\sin^2 x+{n}", rf"x^2+{n}", rf"\frac{{a}}{{b}}+{n}",
-                rf"\begin{{aligned}} \log_2 x &= {n} \end{{aligned}}", r"\log_"]
+                rf"\begin{{aligned}} \log_2 x &= {n} \end{{aligned}}", r"\log_",
+                rf"\begin{{pmatrix}} \log_2 x & {n} \end{{pmatrix}}^{{T}}"]  # its delimiters parse in _glyphs
     return out
 
 
