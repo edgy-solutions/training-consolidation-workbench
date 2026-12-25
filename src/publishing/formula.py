@@ -12,7 +12,10 @@ A few LaTeX spellings mathtext lacks are rewritten to ones it draws, at draw tim
 never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\stackrel{a}{b} -> \\overset{a}{b};
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
 \\tag{n} -> a trailing \\quad(n); siunitx's \\num, \\si, \\unit, \\SI and \\qty -> the number and unit they stand for
-(_siunitx). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their l/r forms), \\label, \\nonumber,
+(_siunitx). A unit typed as characters draws as its command does (µ, Ω, °, raised digits; other non-ASCII ones
+are refused), \\kg, \\um, \\kHz and the other short forms are units (_SHORT), and a \\pm before a unit or an
+exponent is bracketed (_number).
+Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their l/r forms), \\label, \\nonumber,
 \\color, and \\textcolor{c}{x} -> x.
 Spaces after ^ and _ are dropped, as TeX drops them (x^ {10} is x^{10}), except inside a \\text body,
 where mathtext draws them (_tighten).
@@ -34,7 +37,7 @@ message: \\boxed, \\underbrace/\\overbrace and \\ce.
 """
 import io
 import re
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import NamedTuple
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -164,6 +167,19 @@ PRE_UNIT = r"A unit before the number isn't drawn; write it outside \SI."
 TEXT_MATH = r"Put \num, \si, \unit, \SI and \qty outside \text, as in \text{about } \SI{3}{\metre}."
 
 
+UNIT_CHARACTER = "Can't draw {} in a unit: write it as a command, such as \\micro for µ or \\ohm for Ω."
+SHORT_PREFIX = r"A short unit such as \kg has its prefix already: write \kilo\gram or \kg."
+# siunitx's short forms as (prefix, symbol); \kilogram is its base unit. No \pm (picometre): that is plus-minus.
+_SHORT = {
+    "kilogram": ("k", "g"), "kg": ("k", "g"), "g": ("", "g"), "mg": ("m", "g"), "km": ("k", "m"), "m": ("", "m"),
+    "cm": ("c", "m"), "mm": ("m", "m"), "um": (r"\mu", "m"), "nm": ("n", "m"), "s": ("", "s"), "ms": ("m", "s"),
+    "us": (r"\mu", "s"), "ns": ("n", "s"), "Hz": ("", "Hz"), "kHz": ("k", "Hz"), "MHz": ("M", "Hz"),
+    "GHz": ("G", "Hz"), "N": ("", "N"), "kN": ("k", "N"), "Pa": ("", "Pa"), "kPa": ("k", "Pa"), "MPa": ("M", "Pa"),
+    "V": ("", "V"), "mV": ("m", "V"), "kV": ("k", "V"), "W": ("", "W"), "mW": ("m", "W"), "kW": ("k", "W"),
+    "MW": ("M", "W"), "J": ("", "J"), "kJ": ("k", "J"), "eV": ("", "eV"), "keV": ("k", "eV"), "MeV": ("M", "eV"),
+    "K": ("", "K"), "mol": ("", "mol"), "A": ("", "A"), "mA": ("m", "A"), "L": ("", "L"), "mL": ("m", "L")}
+
+
 def _unknown_unit(what: str) -> FormulaError:
     return FormulaError(f"Can't draw this unit: {what} isn't a unit, prefix or qualifier I know.")
 
@@ -195,14 +211,28 @@ _LOOSE_SPACE = re.compile(r"(\\[A-Za-z]+ )(?=[A-Za-z])| +")  # the space that en
 _EXPONENT = re.compile(r"(\\[A-Za-z]+)|[eE]([+-]?\d+)")  # the first branch steps over commands
 
 
-def _number(n: str) -> str:
+_DECIMAL_COMMA = re.compile(r"(?<=\d),(?=\d)")  # braced, or mathtext spaces it as a list: 1, 000
+_INNER_PM = re.compile(r"(?<=.)\\pm(?![A-Za-z])")  # a \pm with something before it
+# what 10^{n} is multiplied onto: a number, a bracket, or a symbol's command (not an operator or a relation)
+_FACTOR_END = re.compile(r"(?:[\d.,)]|\\(?!(?:times|cdot|div|pm|mp|approx|sim|simeq|equiv|cong|propto|le|leq|ge|geq"
+                         r"|ll|gg|ne|neq|to|rightarrow) ?$)[A-Za-z]+ ?)$")
+
+
+def _number(n: str, before_unit: bool = False) -> str:
     n = _BY.sub(r"\\times ", _PLUS_MINUS.sub(r"\\pm ", n))
     n = _LOOSE_SPACE.sub(lambda m: m.group(1) or "", n)
+    n = _DECIMAL_COMMA.sub("{,}", n)
+    # an exponent or a unit belongs to both numbers of a ±, so they are bracketed, as siunitx does
+    exponent = next((m for m in _EXPONENT.finditer(n) if m.group(2)), None)
+    if exponent or before_unit:
+        end = exponent.start() if exponent else len(n)
+        if _INNER_PM.search(n, 0, end):
+            n = "(%s)%s" % (n[:end], n[end:])
 
     def power(m):
         if m.group(1):
             return m.group(1)
-        times = r"\times" if re.search(r"[\d.,)]$", n[:m.start()]) else ""
+        times = r"\times" if _FACTOR_END.search(n[:m.start()]) else ""
         return "%s10^{%s}" % (times, m.group(2))
 
     return _EXPONENT.sub(power, n)
@@ -236,6 +266,12 @@ def _macro_unit(u: str) -> str:
             word = "percent"
         elif word is None:
             raise _unknown_unit(escape or other)
+        if word in _SHORT:
+            if prefix is not None:
+                raise FormulaError(SHORT_PREFIX)
+            units.append([*_SHORT[word], power, per])
+            power, per = None, False
+            continue
         if word in _UNITS:
             units.append([prefix or "", _UNITS[word], power, per])
             prefix = power = None
@@ -285,6 +321,11 @@ def _macro_unit(u: str) -> str:
     return r"\,".join(out)
 
 
+_TYPED = {"\u00b5": r"\mu", "\u03bc": r"\mu", "\u03a9": r"\Omega", "\u2126": r"\Omega"}
+_RAISED = re.compile("[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+")
+_LOWERED = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-")
+
+
 def _literal_unit(u: str) -> str:
     out, pos = [], 0
     while pos < len(u):
@@ -292,6 +333,11 @@ def _literal_unit(u: str) -> str:
         run = re.compile(r"[A-Za-z]+").match(u, pos)
         if run:
             out.append(r"\mathrm{%s}" % run.group(0))
+            pos = run.end()
+            continue
+        run = _RAISED.match(u, pos)
+        if run:
+            out.append("^{%s}" % run.group(0).translate(_LOWERED))
             pos = run.end()
             continue
         pos += 1
@@ -309,6 +355,12 @@ def _literal_unit(u: str) -> str:
             end = group[1] if group else pos + 1
             out.append(c + u[pos:end])
             pos = end
+        elif c in _TYPED:
+            out.append(_TYPED[c])
+        elif c == "°":  # in °C and °F the sign is the unit's own, spaced off the number; alone it is set against it
+            out.append(r"{}^{\circ}" if u[pos:pos + 1] in ("C", "F") else r"^{\circ}")
+        elif not c.isascii():
+            raise FormulaError(UNIT_CHARACTER.format(c))
         elif c != " ":
             out.append(c)
     return "".join(out)
@@ -324,11 +376,15 @@ _SIUNITX = {"num": "a number, such as \\num{9.81}", "si": "a unit, such as \\si{
             "qty": "a number and a unit, such as \\qty{9.81}{\\metre\\per\\second\\squared}"}
 
 
+_ENDS_RAISED = re.compile(r"\^(?:\w|\{.*\})$")
+
+
 def _siunitx(word: str, tex: str, pos: int):
     """(the {...} group that stands for the command \\word, whose arguments start at tex[pos]; the index after them)."""
     pos = _option(tex, pos) or pos  # siunitx's options change nothing here
     parts = []
-    for read in {"num": (_number,), "si": (_unit,), "unit": (_unit,)}.get(word, (_number, _unit)):
+    quantity = partial(_number, before_unit=True)
+    for read in {"num": (_number,), "si": (_unit,), "unit": (_unit,)}.get(word, (quantity, _unit)):
         if word in ("SI", "qty") and _option(tex, pos) is not None:
             raise FormulaError(PRE_UNIT)
         group = _group(tex, pos)
@@ -338,6 +394,8 @@ def _siunitx(word: str, tex: str, pos: int):
         pos = group[1]
     # siunitx sets a degree, arcminute or arcsecond against its number: 45°, not 45 °
     gap = "" if len(parts) == 2 and parts[1].startswith(("^", "{^")) else r"\,"
+    if not gap and len(parts) == 2 and _ENDS_RAISED.search(parts[0]):
+        gap = "{}"  # 10^{3}^{\circ} is a double superscript
     return "{%s}" % gap.join(parts), pos
 
 
@@ -394,7 +452,8 @@ def _rewrite(tex: str) -> str:
             out.append("{" + _rewrite(second[0]) + "}")  # braces keep a script's argument whole
             pos = second[1]
         elif word == "text" and first and (pieces := _text_pieces(first[0])):
-            out.append("".join(_rewrite(p) if math else "\\text{%s}" % _rewrite(p) for p, math in pieces if p))
+            joined = "".join(_rewrite(p) if math else "\\text{%s}" % _rewrite(p) for p, math in pieces if p)
+            out.append("{%s}" % joined)  # one group, so that a script or an accent takes every piece
             pos = first[1]
         elif word == "stackrel" and second:
             out.append("\\overset{%s}{%s}" % (_rewrite(first[0]), _rewrite(second[0])))

@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from src.publishing.formula import FormulaError, _rewrite, formula_link, render_formula, tex_from_ref
+from src.publishing.formula import FormulaError, _rewrite, _text_pieces, formula_link, render_formula, tex_from_ref
 
 MPS2 = r"{9.81\,\mathrm{m}\,\mathrm{s}^{-2}}"
 
@@ -34,11 +34,39 @@ MPS2 = r"{9.81\,\mathrm{m}\,\mathrm{s}^{-2}}"
     (r"\si{\square\degree}", r"{{^{\circ}}^{2}}"),
     (r"\si{\arcminute\arcsecond}", r"{^{\prime}\,^{\prime\prime}}"),
     # inside \text, mathtext would print the rewrite as letters, so the text is split round the command
-    (r"\text{about \SI{3}{\metre} away}", r"\text{about }{3\,\mathrm{m}}\text{ away}"),
-    (r"\text{\num{6.02e23} atoms}", r"{6.02\times10^{23}}\text{ atoms}"),
-    (r"\text{at \SI[a=b]{45}{\degree}}", r"\text{at }{45^{\circ}}"),
-    (r"\text{in \si{m} or \unit{s}}", r"\text{in }{\mathrm{m}}\text{ or }{\mathrm{s}}"),
-    (r"x+\text{a \qty{1}{J}}", r"x+\text{a }{1\,\mathrm{J}}"),
+    (r"\text{about \SI{3}{\metre} away}", r"{\text{about }{3\,\mathrm{m}}\text{ away}}"),
+    (r"\text{\num{6.02e23} atoms}", r"{{6.02\times10^{23}}\text{ atoms}}"),
+    (r"\text{at \SI[a=b]{45}{\degree}}", r"{\text{at }{45^{\circ}}}"),
+    (r"\text{in \si{m} or \unit{s}}", r"{\text{in }{\mathrm{m}}\text{ or }{\mathrm{s}}}"),
+    (r"x+\text{a \qty{1}{J}}", r"x+{\text{a }{1\,\mathrm{J}}}"),
+    # a script or an accent takes every piece
+    (r"x_\text{a \SI{5}{m}}", r"x_{\text{a }{5\,\mathrm{m}}}"),
+    (r"x^\text{\num{5} b}", r"x^{{5}\text{ b}}"),
+    (r"\bar\text{a \num{5}}", r"\bar{\text{a }{5}}"),
+    # typed characters draw as their commands do
+    ("\\SI{5}{\u00b5m}", r"\SI{5}{\micro\metre}"),
+    ("\\SI{5}{\u03bcm}", r"\SI{5}{\micro\metre}"),
+    ("\\SI{5}{k\u03a9}", r"\SI{5}{\kilo\ohm}"),
+    ("\\SI{5}{k\u2126}", r"\SI{5}{\kilo\ohm}"),
+    (r"\SI{20}{°C}", r"\SI{20}{\degreeCelsius}"),
+    (r"\SI{20}{°F}", r"20\,{}^{\circ}\mathrm{F}"),
+    (r"\SI{45}{°}", r"\SI{45}{\degree}"),
+    (r"\SI{5}{m²}", r"\SI{5}{m^{2}}"),
+    (r"\SI{5}{m³}", r"\SI{5}{m^3}"),
+    (r"\SI{3}{m s⁻¹}", r"\SI{3}{m s^{-1}}"),
+    (r"\num{1.5 \pm 0.2 e4}", r"(1.5 \pm 0.2) \times 10^{4}"),
+    (r"\num{1.5 +- 0.2 e4}", r"(1.5 \pm 0.2) \times 10^{4}"),
+    (r"\SI{5}{\kilogram}", r"\SI{5}{\kilo\gram}"),
+    (r"\SI{5}{\kg}", r"\SI{5}{\kilo\gram}"),
+    (r"\si{\um}", r"\si{\micro\metre}"),
+    (r"\SI{9.81}{\m\per\s\squared}", r"\SI{9.81}{\metre\per\second\squared}"),
+    (r"\si{\kHz}", r"\si{\kilo\hertz}"),
+    (r"\num{1,000}", r"1{,}000"),
+    (r"\SI{1e3}{\degree}", r"1\times10^{3}{}^{\circ}"),
+    (r"\num{\pi e3}", r"\pi\times10^{3}"),
+    (r"\si{\per\metre\tothe{+2}}", r"\mathrm{m}^{-2}"),
+    (r"\SI[x=\]]{1}{m}", r"\SI{1}{m}"),
+    (r"\num{\Re3}", r"\Re 3"),  # the e that ends a command name is not an exponent
 ])
 def test_a_siunitx_command_draws_the_same_picture(alias, canonical):
     assert render_formula(alias) == render_formula(canonical)
@@ -51,7 +79,18 @@ def test_a_siunitx_command_draws_the_same_picture(alias, canonical):
     (r"\num{-e5}", r"{-10^{5}}"),
     (r"\num{+- 2}", r"{\pm2}"),
     (r"\num{2 x 3}", r"{2\times3}"),
-    (r"\num{1 234,5}", r"{1234,5}"),
+    (r"\num{1 234,5}", r"{1234{,}5}"),
+    (r"\num{1,5e3}", r"{1{,}5\times10^{3}}"),
+    (r"\num{1.5 \pm 0.2 e4}", r"{(1.5\pm0.2)\times10^{4}}"),
+    (r"\SI{1.5 \pm 0.2}{m}", r"{(1.5\pm0.2)\,\mathrm{m}}"),
+    (r"\qty{1.5 +- 0.2 e4}{m}", r"{(1.5\pm0.2)\times10^{4}\,\mathrm{m}}"),
+    (r"\num{\pm 3}", r"{\pm3}"),
+    (r"\SI{\pm 3}{m}", r"{\pm3\,\mathrm{m}}"),
+    (r"\num{\pm 3 e4}", r"{\pm3\times10^{4}}"),
+    (r"\num{1.5 \pm 0.2}", r"{1.5\pm0.2}"),
+    (r"\num{2\times e2}", r"{2\times 10^{2}}"),
+    (r"\num{\approx e3}", r"{\approx 10^{3}}"),
+    (r"\num{\Re3}", r"{\Re3}"),
     (r"\num{3\cdot e2}", r"{3\cdot 10^{2}}"),
     (r"\SI{9.81}{\metre\per\second\squared}", MPS2),
     (r"\si{\milli\second}", r"{\mathrm{ms}}"),
@@ -74,11 +113,11 @@ def test_a_siunitx_command_draws_the_same_picture(alias, canonical):
     (r"a=\SI{1}{m}b", r"a={1\,\mathrm{m}}b"),
     (r"\textcolor{red}{\si{m}}", r"{{\mathrm{m}}}"),
     (r"\sin x \sim \sigma", r"\sin x \sim \sigma"),
-    (r"\text{about \SI{3}{\metre}}", r"\text{about }{3\,\mathrm{m}}"),
-    (r"\text{a \le \si{m}}", r"\text{a \leq }{\mathrm{m}}"),  # the text is rewritten as before
+    (r"\text{about \SI{3}{\metre}}", r"{\text{about }{3\,\mathrm{m}}}"),
+    (r"\text{a \le \si{m}}", r"{\text{a \leq }{\mathrm{m}}}"),  # the text is rewritten as before
     (r"\text{a b}", r"\text{a b}"),
-    (r"\text{\{ \SI{1}{m}}", r"\text{\{ }{1\,\mathrm{m}}"),  # an escaped brace is printed, not a group
-    (r"\text{at \SI[x=\num]{1}{m}}", r"\text{at }{1\,\mathrm{m}}"),  # a word in a command's option is its own
+    (r"\text{\{ \SI{1}{m}}", r"{\text{\{ }{1\,\mathrm{m}}}"),  # an escaped brace is printed, not a group
+    (r"\text{at \SI[x=\num]{1}{m}}", r"{\text{at }{1\,\mathrm{m}}}"),  # a word in a command's option is its own
 ])
 def test_the_rewrite(tex, rewritten):
     assert _rewrite(tex) == rewritten
@@ -93,6 +132,13 @@ NEEDS_QTY = r"\qty needs a number and a unit, such as \qty{9.81}{\metre\per\seco
 NEEDS_si = r"\si needs a unit, such as \si{\metre\per\second}."
 NEEDS_UNIT = r"\unit needs a unit, such as \unit{\metre\per\second}."
 NEEDS_NUM = r"\num needs a number, such as \num{9.81}."
+
+
+SHORT_PREFIX = r"A short unit such as \kg has its prefix already: write \kilo\gram or \kg."
+
+
+def unreadable(c):
+    return f"Can't draw {c} in a unit: write it as a command, such as \\micro for µ or \\ohm for Ω."
 
 
 def unknown(what):
@@ -130,10 +176,19 @@ def unknown(what):
     (r"\text{a {\SI{1}{m}}}", TEXT_MATH),
     (r"\text{a \mbox{\num{2}}}", TEXT_MATH),
     (r"\text{a \SI{1}}", NEEDS_SI),
+    (r"\SI{5}{m₂}", unreadable("₂")),
+    (r"\si{½m}", unreadable("½")),
+    (r"\si{\kilo\kg}", SHORT_PREFIX),
+    (r"\si{\metre\per\squared\second}", QUALIFIER),
+    (r"\si{\square\per\metre}", QUALIFIER),
 ])
 def test_what_is_refused_says_why(tex, says):
     with pytest.raises(FormulaError, match=f"^{re.escape(says)}$"):
         render_formula(tex)
+
+
+def test_a_command_after_a_row_break_is_not_split_out_of_text():
+    assert _text_pieces(r"a \\si{m}") is None
 
 
 def test_the_stored_link_keeps_the_command():
