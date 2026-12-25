@@ -25,6 +25,9 @@ Before all of that, typed characters that mathtext would draw as other glyphs ar
 \\pm, \\mu, degrees, superscript and subscript runs, fractions, a few signs, accented A and odd spaces; inside
 \\text only the micro sign and spaces. Those with no rewrite, and those with no glyph at all, are refused.
 
+\\underbrace{B} and \\overbrace{B}, with a label after _ or ^ (also as \\mathop{\\underbrace{B}}\\limits_{L}), are
+laid out here too: at the top level of a one-line formula, several side by side if wanted (_split_braces).
+
 Two environments are laid out here, not by mathtext (which has none): a formula is
 [prefix] \\begin{E} body \\end{E} [suffix] with E = aligned or cases, exactly one environment. Rows split on
 \\\\, \\\\* or \\\\[dim] (the dimension is ignored; a trailing one is ignored too; a bracket that holds
@@ -37,10 +40,13 @@ pairs (8 columns), and as many cases rows as the brace construction reaches (_br
 starts a right-hand aligned cell is spaced as binary, as in TeX.
 
 Refused with a message of their own: other environments (matrix...), \\\\ outside an environment and \\substack, & beside one,
-a second or nested environment, and an environment with nothing in any cell. Still refused with the parser's
-message: \\boxed, \\underbrace/\\overbrace and \\SI.
+a second or nested environment, and an environment with nothing in any cell; an \\underbrace or \\overbrace that is
+not at the top level (inside braces, \\left...\\right or another brace, or as a script), that is in a formula with an
+environment, that has no {part} or an empty one, or whose label is missing or on the wrong side. Still refused with
+the parser's message: \\boxed and \\SI.
 """
 import io
+import os
 import re
 import threading
 from functools import lru_cache
@@ -52,13 +58,19 @@ import matplotlib
 matplotlib.use("Agg")
 from matplotlib import rc_context  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
-from matplotlib.font_manager import findfont, get_font  # noqa: E402
+from matplotlib.font_manager import FontProperties, findfont, get_font  # noqa: E402
+from matplotlib.ft2font import FT2Font  # noqa: E402
+from matplotlib.patches import PathPatch  # noqa: E402
+from matplotlib.path import Path  # noqa: E402
+from matplotlib.textpath import TextPath  # noqa: E402
+from matplotlib.transforms import Affine2D  # noqa: E402
 
 ROUTE = "/source/formula.png"
 MAX_TEX = 400
 FONT_SIZE = 28
 DPI = 200
 COLOR = "#1a1a1a"
+_CMEX = os.path.join(matplotlib.get_data_path(), "fonts", "ttf", "cmex10.ttf")  # TeX's brace tips
 MAX_ROWS = 8  # in an environment, and in a \\substack
 
 
@@ -952,16 +964,15 @@ def _split_environment(tex):
 
 
 @lru_cache(maxsize=512)
-def _measure(tex):
+def _measure(tex, size=FONT_SIZE):
     """(width, height above the baseline, depth) in points of one mathtext string; (0, 0, 0) when empty."""
     if not tex:
         return (0.0, 0.0, 0.0)
-    from matplotlib.font_manager import FontProperties
     from matplotlib.mathtext import MathTextParser
 
     with _PARSER, rc_context({"mathtext.fontset": "cm"}):
         _fresh_parser()
-        w, h, d, _, _ = MathTextParser("path").parse(f"${tex}$", dpi=DPI, prop=FontProperties(size=FONT_SIZE))
+        w, h, d, _, _ = MathTextParser("path").parse(f"${tex}$", dpi=DPI, prop=FontProperties(size=size))
     k = 72.0 / DPI
     return (w * k, (h - d) * k, d * k)
 
@@ -1072,11 +1083,273 @@ def _render_environment(tex: str) -> bytes:
     return buf.getvalue()
 
 
+# ---- horizontal braces ----------------------------------------------------------------------------------------
+# mathtext has neither \underbrace nor \overbrace, so the line is drawn with a blank of each block's width in it,
+# and B, the label and the brace are placed over that blank. The brace is TeX's: four tips from cmex10 and two rules.
+
+SCRIPT = 0.7  # a label's size, as a share of FONT_SIZE: mathtext's script shrink
+BODY_GAP = 0.3  # body to brace ink, em
+LABEL_GAP = 0.17  # brace ink to label box, em
+_BRACE_COMMAND = re.compile(r"\\(under|over)brace(?![A-Za-z])")
+_UNDER_TIPS = (0x7c, None, 0x7b, 0x7a, None, 0x7d)  # TeX's \upbracefill; None is a rule
+_OVER_TIPS = (0x7a, None, 0x7d, 0x7c, None, 0x7b)  # \downbracefill
+BRACE_PLACE = ("An \\underbrace or \\overbrace is drawn only at the top level of a formula: not inside braces, "
+               "\\frac, \\sqrt, \\left…\\right or another brace, and not as a script.")
+BRACE_ENVIRONMENT = "An \\underbrace or \\overbrace isn't drawn in a formula with an environment."
+BRACE_SIDE = "An \\underbrace takes its label below it, with _, and an \\overbrace above it, with ^."
+
+
+class Brace(NamedTuple):
+    over: bool
+    body: str
+    label: str  # "" when there is none
+
+
+class Block(NamedTuple):
+    """One brace with its body and label, in points; x from the block's left edge, y up from the line's baseline."""
+    width: float
+    brace_width: float
+    body_x: float
+    brace_x: float
+    brace_y: float
+    label_x: float
+    label_y: float
+    rule: float  # the length of each of the two rules
+
+
+class Text(NamedTuple):
+    role: str  # "line", "body" or "label"
+    text: str
+    x: float
+    y: float
+    fontsize: float
+    size: tuple  # (width, height, depth) in points
+
+
+class Drawn(NamedTuple):
+    over: bool
+    x: float
+    y: float
+    width: float
+
+
+def _word_brace(word, tex, end):
+    """(over, index after) when the command word ending at tex[end] starts a brace in either of its forms, else None.
+    The index is after the brace's own group, or after the \\mathop group and its \\limits."""
+    if word in ("underbrace", "overbrace"):
+        group = _group(tex, end)
+        return word == "overbrace", group[0] if group else None, group[1] if group else end
+    if word != "mathop":
+        return None
+    outer = _group(tex, end)
+    if not outer:
+        return None
+    inner = outer[0].strip(" ")
+    m = _BRACE_COMMAND.match(inner)
+    group = _group(inner, m.end()) if m else None
+    if not group or inner[group[1]:].strip(" "):
+        return None
+    limits = _LIMITS.match(tex, outer[1])
+    return m.group(1) == "over", group[0], limits.end() if limits else outer[1]
+
+
+# the end of the text before a brace: a ^ or _ that is not escaped, or a command word (\\sqrt may have its [...])
+_SCRIPT_MARK = re.compile(r"(?<!\\)(?:\\\\)*[\^_]\Z")
+_LAST_COMMAND = re.compile(r"\\(?:(sqrt) *\[[^\]]*\]|([A-Za-z]+))\Z")
+
+
+def _last_group_start(text: str):
+    """Where the {...} group that ends text starts; None when text doesn't end with one. Escaped braces are text."""
+    opened, i = [], 0
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text[i] == "{":
+            opened.append(i)
+        elif text[i] == "}" and opened:
+            start = opened.pop()
+            if i == len(text) - 1:
+                return start
+        i += 1
+    return None
+
+
+def _takes_the_next(before: str) -> bool:
+    """Whether what follows this text is an argument: of ^ or _, of a command that takes one, or the second argument
+    of a command that takes two, such as \\overset{a} or \\frac{a}."""
+    before = before.rstrip()
+    command = _LAST_COMMAND.search(before)
+    if _SCRIPT_MARK.search(before) or (command and (command.group(1) or command.group(2)) in _ONE_ARG | _TWO_ARGS):
+        return True
+    start = _last_group_start(before)
+    command = _LAST_COMMAND.search(before[:start].rstrip()) if start is not None else None
+    return bool(command and command.group(2) in _TWO_ARGS)
+
+
+def _split_braces(tex):
+    """(texts, braces) of a formula with horizontal braces: len(texts) == len(braces) + 1."""
+    texts, braces = [], []
+    depth = left = start = i = 0
+    while i < len(tex):
+        if tex[i] != "\\":
+            depth += {"{": 1, "}": -1}.get(tex[i], 0)
+            i += 1
+            continue
+        m = _WORD.match(tex, i)
+        if not m:
+            i += 2  # an escaped character (\{ \}) is printed, not a brace
+            continue
+        word, end = m.group(1), m.end()
+        left += (word == "left") - (word == "right")
+        found = _word_brace(word, tex, end)
+        if not found:
+            i = end
+            continue
+        over, body, at = found
+        before = tex[start:i]
+        if depth or left or _takes_the_next(before):
+            raise FormulaError(BRACE_PLACE)
+        name, mark = ("\\overbrace", "^") if over else ("\\underbrace", "_")
+        if body is None:
+            raise FormulaError(f"An {name} needs its part in braces, such as {name}{{a+b}}{mark}{{n}}.")
+        if not body.strip():
+            raise FormulaError(f"An {name} needs something in its braces.")
+        scripts = _scripts(tex, at)
+        if scripts is None:
+            raise FormulaError(f"An {name} needs its label after {mark}, such as {name}{{a+b}}{mark}{{n}}.")
+        sub, sup, i = scripts
+        if (sub if over else sup) is not None:
+            raise FormulaError(BRACE_SIDE)
+        label = (sup if over else sub) or ""
+        if _BRACE_COMMAND.search(body) or _BRACE_COMMAND.search(label):
+            raise FormulaError(BRACE_PLACE)
+        texts.append(before)
+        braces.append(Brace(over, body, label))
+        start = i
+    texts.append(tex[start:])
+    return texts, braces
+
+
+@lru_cache(maxsize=1)
+def _tips():
+    """(advance, ink bottom, ink top, rule height) of the brace tips at FONT_SIZE, in points."""
+    font = FT2Font(_CMEX)
+    font.set_size(FONT_SIZE, 72)
+    extents = [_tip(code, 0.0).get_extents() for code in _UNDER_TIPS if code]
+    return (font.load_char(0x7a).linearHoriAdvance / 65536, min(e.y0 for e in extents),
+            max(e.y1 for e in extents), _tip(0x7a, 0.0).get_extents().y1)
+
+
+def _tip(code, x):
+    return TextPath((x, 0), chr(code), size=FONT_SIZE, prop=FontProperties(fname=_CMEX))
+
+
+def _block(body, label, over):
+    """The Block of one brace. body and label are (width, height, depth) in points; label is None without one."""
+    advance, bottom, top, _ = _tips()
+    bw = max(body[0], 4 * advance)
+    width = max(bw, label[0] if label else 0.0)
+    if over:
+        brace_y = body[1] + BODY_GAP * EM - bottom
+        label_y = brace_y + top + LABEL_GAP * EM + label[2] if label else 0.0
+    else:
+        brace_y = -body[2] - BODY_GAP * EM - top
+        label_y = brace_y + bottom - LABEL_GAP * EM - label[1] if label else 0.0
+    return Block(width, bw, (width - body[0]) / 2, (width - bw) / 2, brace_y,
+                 (width - label[0]) / 2 if label else 0.0, label_y, (bw - 4 * advance) / 2)
+
+
+def _brace_path(width, over):
+    """One horizontal brace of this width as a single path, in points from its left end on the rules' lower edge."""
+    advance, _, _, height = _tips()
+    rule = (width - 4 * advance) / 2
+    parts, x = [], 0.0
+    for code in _OVER_TIPS if over else _UNDER_TIPS:
+        if code:
+            parts.append(_tip(code, x))
+            x += advance
+        else:
+            # wound as the font's outlines are: the other way, the overlap with a tip would be left unfilled
+            parts.append(Path([(x, 0), (x, height), (x + rule, height), (x + rule, 0), (x, 0)],
+                              [Path.MOVETO, Path.LINETO, Path.LINETO, Path.LINETO, Path.CLOSEPOLY]))
+            x += rule
+    return Path.make_compound_path(*parts)
+
+
+_TAG_WORD = re.compile(r"\\tag(?![A-Za-z])")
+
+
+def _pull_tags(tex: str):
+    """(tex without its \\tag{...}s, the last tag's text or None). Each piece around the braces is rewritten on its own,
+    so the tag is taken out first and put at the end of the whole line, where _rewrite puts it in a formula without one."""
+    out, tags, pos = [], [], 0
+    for m in _TAG_WORD.finditer(tex):
+        group = _group(tex, m.end()) if m.start() >= pos else None
+        if group:
+            out.append(tex[pos:m.start()])
+            tags.append(group[0])
+            pos = group[1]
+            out.append(_gap(out, tex, pos))
+    out.append(tex[pos:])
+    return "".join(out), (tags[-1] if tags else None)
+
+
+def _compose_braces(tex):
+    """(texts, braces) of a formula with horizontal braces: what _brace_figure draws and where."""
+    if _is_environment(tex):
+        raise FormulaError(BRACE_ENVIRONMENT)
+    tex, tag = _pull_tags(tex)
+    segments, found = _split_braces(tex)
+    fix = lambda s: _tighten(_rewrite(s)) if s.strip() else ""  # noqa: E731
+    line, texts, braces = fix(segments[0]), [], []
+    for brace, after in zip(found, segments[1:]):
+        body, label = fix(brace.body), fix(brace.label)
+        bm = _measure(body)
+        lm = _measure(label, size=FONT_SIZE * SCRIPT) if label else None
+        block = _block(bm, lm, brace.over)
+        x = _measure(line + "{}")[0]
+        texts.append(Text("body", body, x + block.body_x, 0.0, FONT_SIZE, bm))
+        if label:
+            texts.append(Text("label", label, x + block.label_x, block.label_y, FONT_SIZE * SCRIPT, lm))
+        braces.append(Drawn(brace.over, x + block.brace_x, block.brace_y, block.brace_width))
+        line += "{\\hspace{%.4f}}" % (block.width / EM) + fix(after)
+    if tag is not None:
+        line = f"{line.rstrip()} \\quad({_tighten(_rewrite(tag))})"
+    return (Text("line", line, 0.0, 0.0, FONT_SIZE, _measure(line)), *texts), tuple(braces)
+
+
+def _brace_figure(texts, braces):
+    """A figure with the texts and braces at their places, in figure coordinates (see _figure)."""
+    fig = Figure()
+    w_in, h_in = fig.get_size_inches()
+    for t in texts:
+        fig.text(t.x / 72 / w_in, t.y / 72 / h_in, f"${t.text}$", fontsize=t.fontsize, color=COLOR, va="baseline")
+    for b in braces:
+        points = Affine2D().translate(b.x, b.y).scale(1 / 72 / w_in, 1 / 72 / h_in)
+        fig.add_artist(PathPatch(_brace_path(b.width, b.over), transform=points + fig.transFigure,
+                                 facecolor=COLOR, edgecolor="none", linewidth=0))
+    return fig
+
+
+@lru_cache(maxsize=256)
+def _render_braces(tex: str) -> bytes:
+    with _PARSER, rc_context({"mathtext.fontset": "cm"}):
+        _fresh_parser()
+        texts, braces = _compose_braces(tex)
+        buf = io.BytesIO()
+        _brace_figure(texts, braces).savefig(
+            buf, format="png", dpi=DPI, transparent=True, bbox_inches="tight", pad_inches=0.04)
+    return buf.getvalue()
+
+
 def render_formula(tex: str) -> bytes:
     """PNG bytes (transparent background, dark text) for one LaTeX expression; FormulaError when it can't."""
     tex = _clean(tex)
     try:
         tex = _typed(tex)  # first, so that both paths and _rewrite see only what mathtext draws rightly
+        if _BRACE_COMMAND.search(tex):
+            return _render_braces(tex)
         if _is_environment(tex):
             return _render_environment(tex)
         return _render(_tighten(_rewrite(tex)))
