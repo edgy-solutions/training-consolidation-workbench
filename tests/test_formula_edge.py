@@ -13,6 +13,8 @@ OVERHANG = [r"\int", r"\oint", r"\iint", "V", r"U = 5\,V", r"\mathit{f}", r"a \i
             r"\!f", r"\mathcal{F}", r"\sqrt{\int}", r"\frac{x}{\int}", r"x^{\int}"]  # \!f reaches the left edge
 # typed characters that #65 leaves to mathtext's STIX fallback: a plain save cuts each at the left or right edge
 TYPED_OVERHANG = [r"\!ƒ", r"\!∫", r"\!μ", r"\!∮"]
+# #64's stacks: a row overhangs like a formula does
+STACK_OVERHANG = [r"\substack{\int\\j}", r"x_{\substack{\int\\V}}", r"\!\substack{a\\b}"]
 ALIGNED = r"\begin{aligned} a &= b + c \\ d &= e \end{aligned}"
 ALIGNED_V = r"\begin{aligned} U &= 5\,V \end{aligned}"
 CLEAR = round(0.04 * F.DPI) - 1
@@ -39,13 +41,13 @@ def ink(png):
     return im.size, im.getchannel("A").getbbox()
 
 
-@pytest.mark.parametrize("tex", OVERHANG + TYPED_OVERHANG + [ALIGNED_V])
+@pytest.mark.parametrize("tex", OVERHANG + TYPED_OVERHANG + STACK_OVERHANG + [ALIGNED_V])
 def test_clear_space_on_every_side(tex):
     (w, h), (left, top, right, bottom) = ink(render_formula(tex))
     assert min(left, top, w - right, h - bottom) >= CLEAR
 
 
-@pytest.mark.parametrize("tex", OVERHANG + TYPED_OVERHANG + [ALIGNED_V])
+@pytest.mark.parametrize("tex", OVERHANG + TYPED_OVERHANG + STACK_OVERHANG + [ALIGNED_V])
 def test_the_ink_is_not_cut(tex):
     _, (left, top, right, bottom) = ink(render_formula(tex))
     _, (wl, wt, wr, wb) = ink(saved(tex, 0.5))
@@ -77,8 +79,8 @@ def test_a_formula_with_no_ink_still_draws(tex):
     assert png == saved(tex, 0.04)
 
 
-@pytest.mark.parametrize("tex", TYPED_OVERHANG)
-def test_a_plain_save_cuts_the_typed_overhang(tex):
+@pytest.mark.parametrize("tex", TYPED_OVERHANG + STACK_OVERHANG)
+def test_a_plain_save_cuts_the_typed_and_stacked_overhang(tex):
     # the cases above would pass without the recut if these did not reach an edge
     (w, h), (left, _, right, _) = ink(saved(tex, 0.04))
     assert left == 0 or right == w
