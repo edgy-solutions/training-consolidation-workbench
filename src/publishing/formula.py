@@ -218,6 +218,16 @@ _FACTOR_END = re.compile(r"(?:[\d.,)]|\\(?!(?:times|cdot|div|pm|mp|approx|sim|si
                          r"|ll|gg|ne|neq|to|rightarrow) ?$)[A-Za-z]+ ?)$")
 
 
+def _bracketed(n: str) -> bool:
+    """Whether n is one bracket from its first character to its last, as in (1.5 \\pm 0.2)."""
+    depth = 0
+    for i, c in enumerate(n):
+        depth += {"(": 1, ")": -1}.get(c, 0)
+        if depth == 0:
+            return i == len(n) - 1 and c == ")"
+    return False
+
+
 def _number(n: str, before_unit: bool = False) -> str:
     n = _BY.sub(r"\\times ", _PLUS_MINUS.sub(r"\\pm ", n))
     n = _LOOSE_SPACE.sub(lambda m: m.group(1) or "", n)
@@ -226,7 +236,7 @@ def _number(n: str, before_unit: bool = False) -> str:
     exponent = next((m for m in _EXPONENT.finditer(n) if m.group(2)), None)
     if exponent or before_unit:
         end = exponent.start() if exponent else len(n)
-        if _INNER_PM.search(n, 0, end):
+        if _INNER_PM.search(n, 0, end) and not _bracketed(n[:end]):
             n = "(%s)%s" % (n[:end], n[end:])
 
     def power(m):
@@ -267,10 +277,12 @@ def _macro_unit(u: str) -> str:
         elif word is None:
             raise _unknown_unit(escape or other)
         if word in _SHORT:
-            if prefix is not None:
+            short_prefix, symbol = _SHORT[word]
+            if prefix is not None and short_prefix:
                 raise FormulaError(SHORT_PREFIX)
-            units.append([*_SHORT[word], power, per])
-            power, per = None, False
+            units.append([prefix or short_prefix, symbol, power, per])  # \kilo\m is \kilo\metre, as in siunitx
+            prefix = power = None
+            per = False
             continue
         if word in _UNITS:
             units.append([prefix or "", _UNITS[word], power, per])
@@ -326,6 +338,15 @@ _RAISED = re.compile("[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+")
 _LOWERED = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-")
 
 
+def _script_argument(a: str) -> str:
+    """A power or a subscript of a typed unit, as typed, but with typed characters drawn as their commands."""
+    a = a.translate(_LOWERED)
+    for c in a:
+        if not c.isascii() and c not in _TYPED and c != "°":
+            raise FormulaError(UNIT_CHARACTER.format(c))
+    return "".join("{%s}" % _TYPED[c] if c in _TYPED else r"{\circ}" if c == "°" else c for c in a)
+
+
 def _literal_unit(u: str) -> str:
     out, pos = [], 0
     while pos < len(u):
@@ -353,7 +374,7 @@ def _literal_unit(u: str) -> str:
                 pos += 1
             group = _group(u, pos)
             end = group[1] if group else pos + 1
-            out.append(c + u[pos:end])
+            out.append(c + _script_argument(u[pos:end]))
             pos = end
         elif c in _TYPED:
             out.append(_TYPED[c])

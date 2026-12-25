@@ -78,6 +78,15 @@ def test_a_siunitx_command_draws_the_same_picture(alias, canonical):
     (r"\num{e5}", r"{10^{5}}"),
     (r"\num{-e5}", r"{-10^{5}}"),
     (r"\num{+- 2}", r"{\pm2}"),
+    (r"\num{(1.5 \pm 0.2) e4}", r"{(1.5\pm0.2)\times10^{4}}"),  # bracketed already: not twice
+    (r"\SI{(1 \pm 2)}{m}", r"{(1\pm2)\,\mathrm{m}}"),
+    (r"\num{(1) \pm (2) e3}", r"{((1)\pm(2))\times10^{3}}"),  # two brackets, not one round it all
+    (r"\SI{3}{\kilo\m}", r"{3\,\mathrm{km}}"),  # a prefix goes onto a short form that has none
+    (r"\si{\square\milli\s}", r"{\mathrm{ms}^{2}}"),
+    (r"\si{m^²}", r"{\mathrm{m}^2}"),  # a typed character in a power draws as its command
+    (r"\si{m^{⁻¹}}", r"{\mathrm{m}^{-1}}"),
+    (r"\si{V_{µ}}", r"{\mathrm{V}_{{\mu}}}"),
+    (r"\si{m^°}", r"{\mathrm{m}^{\circ}}"),
     (r"\num{2 x 3}", r"{2\times3}"),
     (r"\num{1 234,5}", r"{1234{,}5}"),
     (r"\num{1,5e3}", r"{1{,}5\times10^{3}}"),
@@ -179,6 +188,8 @@ def unknown(what):
     (r"\SI{5}{m₂}", unreadable("₂")),
     (r"\si{½m}", unreadable("½")),
     (r"\si{\kilo\kg}", SHORT_PREFIX),
+    (r"\si{m^{é}}", unreadable("é")),
+    (r"\si{m_½}", unreadable("½")),
     (r"\si{\metre\per\squared\second}", QUALIFIER),
     (r"\si{\square\per\metre}", QUALIFIER),
 ])
