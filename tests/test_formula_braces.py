@@ -369,14 +369,36 @@ def refused(tex):
     r"{\mathop{\underbrace{a}}\limits_{n}}", r"x^\mathop{\underbrace{a}}", r"\textcolor{red}{\underbrace{a}}",
     r"\underbrace{b} + {\underbrace{a}}", r"a} \underbrace{b}",
     r"\hat\underbrace{a}_{n}", r"\frac\overbrace{a}^{n}", r"\sqrt[3]\underbrace{a}_{n}",
+    # the second argument of a command that takes two
+    r"\overset{a}\underbrace{b}_{n}", r"\underset{a}\overbrace{b}^{n}", r"\frac{a}\underbrace{b}_{n}",
+    r"\binom{a} \overbrace{b}^{n}", r"\stackrel{a}\underbrace{b}_{n}", r"\overset{a{b}}\underbrace{c}_{n}",
 ])
 def test_a_brace_below_the_top_level_is_refused(tex):
     assert refused(tex) == PLACE
 
 
-@pytest.mark.parametrize("tex", [r"\alpha\underbrace{b}_{n}", r"\_\underbrace{a}_{n}"])
+@pytest.mark.parametrize("tex", [
+    r"\alpha\underbrace{b}_{n}", r"\_\underbrace{a}_{n}",
+    # a command whose arguments are all there
+    r"\overset{a}{b}\underbrace{c}_{n}", r"\sqrt[3]{a}\underbrace{b}_{n}", r"\hat{a}\underbrace{b}_{n}",
+    r"\{a\}\underbrace{b}_{n}", r"{a}\underbrace{b}_{n}",
+])
 def test_a_brace_after_what_takes_no_argument_draws(tex):
     assert ink(render_formula(tex)).any()
+
+
+@pytest.mark.parametrize("tagged", [
+    r"\tag{1} \underbrace{a}_{n} = 1",
+    r"\underbrace{a}_{n} \tag{1} = 1",
+    r"\tag{2}\underbrace{a}_{n} = 1 \tag{1}",  # the last tag is the one drawn, as without a brace
+])
+def test_a_tag_is_drawn_at_the_end_of_the_line(tagged):
+    assert render_formula(tagged) == render_formula(r"\underbrace{a}_{n} = 1 \tag{1}")
+
+
+def test_a_tag_beside_a_brace_is_drawn_last():
+    # what _rewrite makes of a tag in a formula without a brace, written out
+    assert render_formula(r"\tag{1} \underbrace{a}_{n} = 1") == render_formula(r"\underbrace{a}_{n} = 1 \quad(1)")
 
 
 @pytest.mark.parametrize("bare,braced", [

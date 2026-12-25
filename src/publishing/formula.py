@@ -700,12 +700,33 @@ _SCRIPT_MARK = re.compile(r"(?<!\\)(?:\\\\)*[\^_]\Z")
 _LAST_COMMAND = re.compile(r"\\(?:(sqrt) *\[[^\]]*\]|([A-Za-z]+))\Z")
 
 
+def _last_group_start(text: str):
+    """Where the {...} group that ends text starts; None when text doesn't end with one. Escaped braces are text."""
+    opened, i = [], 0
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text[i] == "{":
+            opened.append(i)
+        elif text[i] == "}" and opened:
+            start = opened.pop()
+            if i == len(text) - 1:
+                return start
+        i += 1
+    return None
+
+
 def _takes_the_next(before: str) -> bool:
-    """Whether what follows this text is an argument: of ^ or _, or of a command that takes one."""
+    """Whether what follows this text is an argument: of ^ or _, of a command that takes one, or the second argument
+    of a command that takes two, such as \\overset{a} or \\frac{a}."""
     before = before.rstrip()
     command = _LAST_COMMAND.search(before)
-    return bool(_SCRIPT_MARK.search(before)
-                or (command and (command.group(1) or command.group(2)) in _ONE_ARG | _TWO_ARGS))
+    if _SCRIPT_MARK.search(before) or (command and (command.group(1) or command.group(2)) in _ONE_ARG | _TWO_ARGS):
+        return True
+    start = _last_group_start(before)
+    command = _LAST_COMMAND.search(before[:start].rstrip()) if start is not None else None
+    return bool(command and command.group(2) in _TWO_ARGS)
 
 
 def _split_braces(tex):
@@ -835,10 +856,29 @@ def _box_path(width, bottom, top):
     return Path.make_compound_path(Path(outer, codes), Path(inner, codes))
 
 
+_TAG_WORD = re.compile(r"\\tag(?![A-Za-z])")
+
+
+def _pull_tags(tex: str):
+    """(tex without its \\tag{...}s, the last tag's text or None). Each piece around the braces is rewritten on its own,
+    so the tag is taken out first and put at the end of the whole line, where _rewrite puts it in a formula without one."""
+    out, tags, pos = [], [], 0
+    for m in _TAG_WORD.finditer(tex):
+        group = _group(tex, m.end()) if m.start() >= pos else None
+        if group:
+            out.append(tex[pos:m.start()])
+            tags.append(group[0])
+            pos = group[1]
+            out.append(_gap(out, tex, pos))
+    out.append(tex[pos:])
+    return "".join(out), (tags[-1] if tags else None)
+
+
 def _compose_braces(tex):
     """(texts, blocks) of a formula with braces or boxes: what _brace_figure draws and where."""
     if _is_environment(tex):
         raise FormulaError(BRACE_ENVIRONMENT if _BRACE_COMMAND.search(tex) else BOX_ENVIRONMENT)
+    tex, tag = _pull_tags(tex)
     segments, found = _split_braces(tex)
     fix = lambda s: _tighten(_rewrite(s)) if s.strip() else ""  # noqa: E731
     line, texts, braces = fix(segments[0]), [], []
@@ -864,6 +904,8 @@ def _compose_braces(tex):
             texts.append(Text("label", label, x + block.label_x, block.label_y, FONT_SIZE * SCRIPT, lm))
         braces.append(Drawn(brace.over, x + block.brace_x, block.brace_y, block.brace_width))
         line += "{\\hspace{%.4f}}" % (block.width / EM) + fix(after)
+    if tag is not None:
+        line = f"{line.rstrip()} \\quad({_tighten(_rewrite(tag))})"
     return (Text("line", line, 0.0, 0.0, FONT_SIZE, _measure(line)), *texts), tuple(braces)
 
 
