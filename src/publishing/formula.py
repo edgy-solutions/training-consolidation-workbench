@@ -21,7 +21,7 @@ Environments are laid out here, not by mathtext (which has none): a formula is
 Bmatrix, vmatrix, Vmatrix, array), exactly one environment. Rows split on
 \\\\, \\\\* or \\\\[dim] (the dimension is ignored; a trailing one is ignored too; a bracket that holds
 no dimension is text of the next row), cells on &; newlines and runs of spaces in the body are spaces; a [t], [b] or
-[c] after \\begin{aligned} is accepted and ignored. Every cell is drawn by mathtext on its own, at computed
+[c] after \\begin{aligned} or \\begin{array} is accepted and ignored. Every cell is drawn by mathtext on its own, at computed
 positions (_layout): aligned pairs its columns right, left, right, left... on one alignment point per pair,
 2 em between pairs; cases is two left-aligned columns 1 em apart behind a left brace. Rows are at least
 1.2 em apart. The block is centred on the math axis of the prefix. Limits: MAX_ROWS rows, MAX_PAIRS aligned
@@ -30,15 +30,21 @@ starts a right-hand aligned cell is spaced as binary, as in TeX.
 
 A matrix kind is a grid of columns MATRIX_COL_GAP apart, each centred on its widest cell (an array's column
 spec, of l, c and r only, aligns them; columns past the spec are centred). pmatrix, bmatrix, Bmatrix, vmatrix
-and Vmatrix put ( ), [ ], \\{ \\}, | | and \\| \\| around it. A matrix or array may instead be wrapped directly as
+and Vmatrix put ( ), [ ], \\{ \\}, | | and \\| \\| around it. Each \\| side is drawn as two | bars BAR_GAP apart at
+any height (mathtext would scale the gap with the glyph). A matrix or array may instead be wrapped directly as
 \\left<d> \\begin{matrix} ... \\end{matrix} \\right<d> (the form PowerPoint equations arrive in), with any of
 ( ) [ ] \\{ \\} | \\| \\langle \\rangle \\lfloor \\rfloor \\lceil \\rceil or . on either side. The two delimiters are
-one mathtext piece, their ink DELIM_GAP from the block, as tall as the construction reaches. Limits: MAX_ROWS rows,
-MAX_COLS columns.
+one mathtext piece (two when a side is \\|), their ink DELIM_GAP from the block, as tall as the construction reaches.
+After \\left and \\right, \\vert, \\lvert and \\rvert mean |; \\Vert, \\lVert and \\rVert mean \\|; \\lbrace, \\rbrace,
+\\lbrack and \\rbrack mean \\{ \\} [ ]. One pair of braces may enclose a matrix, with or without that \\left ... \\right
+(the form a transposed or inverted deck matrix arrives in). One _ and one ^ right after a matrix, in either order,
+go on its delimiter piece, so they sit at the top and bottom corners; a matrix without delimiters then gets a piece
+with . on both sides. The argument is a {group}, one command or one character. Limits: MAX_ROWS rows, MAX_COLS
+columns.
 
 Refused with a message of their own: other environments (smallmatrix...), \\\\ outside an environment, & beside
 one, a second or nested environment, an environment with nothing in any cell, any other \\left ... \\right around
-an environment, and another letter in an array's column spec. Still refused with the parser's
+an environment, a second _ or ^ after a matrix, and another letter in an array's column spec. Still refused with the parser's
 message: \\boxed, \\underbrace/\\overbrace, \\SI and \\ce.
 """
 import io
@@ -235,6 +241,7 @@ CASES_GAP = 1.0  # cases: between the two columns, em
 BRACE_GAP = 0.2  # cases: brace to block, em
 MATRIX_COL_GAP = 1.0  # matrices: between columns, em (TeX's 2\arraycolsep)
 DELIM_GAP = 0.15  # matrices: a delimiter's ink to the block, em
+BAR_GAP = 0.154  # matrices: between the ink of the two bars of \|, em: the gap the unscaled \| glyph has
 MAX_COLS = 8
 MIN_PITCH = 1.2  # row baseline to row baseline, em
 ROW_PAD = 0.25  # least space between one row's depth and the next row's height, em
@@ -255,7 +262,11 @@ _OPTION = re.compile(r"^\s*\[[tbc]\]")
 # the matrix kinds and the delimiters each draws by itself
 _MATRICES = {"matrix": None, "pmatrix": ("(", ")"), "bmatrix": ("[", "]"), "Bmatrix": (r"\{", r"\}"),
              "vmatrix": ("|", "|"), "Vmatrix": (r"\|", r"\|"), "array": None}
-_DELIMITER = r"(\(|\)|\[|\]|\\\{|\\\}|\||\\\||\\(?:langle|rangle|lfloor|rfloor|lceil|rceil)(?![A-Za-z])|\.)"
+# other spellings of a delimiter, drawn as the one they stand for
+_ALIASES = {r"\vert": "|", r"\lvert": "|", r"\rvert": "|", r"\Vert": r"\|", r"\lVert": r"\|", r"\rVert": r"\|",
+            r"\lbrace": r"\{", r"\rbrace": r"\}", r"\lbrack": "[", r"\rbrack": "]"}
+_DELIMITER = (r"(\(|\)|\[|\]|\\\{|\\\}|\||\\\||\\(?:langle|rangle|lfloor|rfloor|lceil|rceil"
+              r"|vert|lvert|rvert|Vert|lVert|rVert|lbrace|rbrace|lbrack|rbrack)(?![A-Za-z])|\.)")
 _WRAP_LEFT = re.compile(r"\\left\s*" + _DELIMITER + r"\s*$")  # \left<d> directly before \begin
 _WRAP_RIGHT = re.compile(r"^\s*\\right\s*" + _DELIMITER)  # \right<d> directly after \end
 
@@ -354,6 +365,43 @@ def _layout(kind, rows, prefix, suffix, brace=None, align="", sides=(None, None)
     return Layout(tuple(pieces), brace_at, AXIS * EM, tuple(ys), block)
 
 
+def _unbrace(head, tail):
+    """(head, tail) without the { that ends head and the } that starts tail; None unless both are there."""
+    h, t = head.rstrip(), tail.lstrip()
+    if not (h.endswith("{") and t.startswith("}")) or (len(h[:-1]) - len(h[:-1].rstrip("\\"))) % 2:  # \{ is printed
+        return None
+    return h[:-1], t[1:]
+
+
+# a script's argument when it is not a {group}: one command or one character
+_SCRIPT_ARGUMENT = re.compile(r"\\(?:[A-Za-z]+|.)|[^\\{}^_ ]")
+
+
+def _scripts(suffix):
+    """({"_" or "^": argument}, the rest) of the scripts a matrix's suffix starts with.
+
+    A script without a whole argument stays in the rest, for mathtext to report."""
+    found, pos = {}, 0
+    while True:
+        rest = suffix[pos:].lstrip(" ")
+        if not rest.startswith(("_", "^")):
+            break
+        mark, rest = rest[0], rest[1:].lstrip(" ")
+        group = _group(rest, 0)
+        if group:
+            argument, end = group
+        else:
+            m = _SCRIPT_ARGUMENT.match(rest)
+            if not m:
+                break
+            argument, end = m.group(0), m.end()
+        if mark in found:
+            raise FormulaError("A matrix takes one _ and one ^ at most.")
+        found[mark] = argument
+        pos = len(suffix) - len(rest) + end
+    return found, _strip(suffix[pos:])
+
+
 def _split_environment(tex):
     """(kind, prefix, rows of cell source, suffix, delimiters, column letters) of a formula with one environment.
 
@@ -372,11 +420,17 @@ def _split_environment(tex):
     begin, end = list(_ENV_TAG.finditer(tex))
     prefix, body, suffix = tex[:begin.start()], tex[begin.end():end.start()], tex[end.end():]
     delims = _MATRICES.get(kind)
-    if kind in ("matrix", "array"):
-        left, right = _WRAP_LEFT.search(prefix), _WRAP_RIGHT.match(suffix)
-        if left and right:
-            delims = (left.group(1), right.group(1))
-            prefix, suffix = prefix[:left.start()], suffix[right.end():]
+    if kind in _MATRICES:
+        head, tail = prefix, suffix
+        if kind in ("matrix", "array"):
+            left, right = _WRAP_LEFT.search(prefix), _WRAP_RIGHT.match(suffix)
+            if left and right:
+                delims = tuple(_ALIASES.get(d, d) for d in (left.group(1), right.group(1)))
+                head, tail = prefix[:left.start()], suffix[right.end():]
+        braced = _unbrace(head, tail)
+        if braced and not _unbrace(*braced):  # one pair only
+            head, tail = braced
+        prefix, suffix = head, tail
     if delims == (".", "."):
         delims = None
     if len(_LEFT.findall(prefix)) > len(_RIGHT.findall(prefix)) or len(_RIGHT.findall(suffix)) > len(_LEFT.findall(suffix)):
@@ -387,7 +441,7 @@ def _split_environment(tex):
             raise FormulaError(ONE_LINE)
         if _AMPERSAND.search(outside):
             raise FormulaError(STRAY_AMPERSAND)
-    if kind == "aligned":
+    if kind in ("aligned", "array"):
         body = _OPTION.sub("", body, count=1)
     body = _strip(re.sub(r"\s+", " ", body))
     align = ""
@@ -539,6 +593,21 @@ class Piece(NamedTuple):
     size: tuple  # (width, height, depth) in points
 
 
+def _around(contents, delims, space):
+    """The mathtext of one delimiter piece: delims around invisible contents, widened by space ems."""
+    return r"\left%s %s \hspace{%.4f} \right%s" % (delims[0], contents, space, delims[1])
+
+
+def _delimiter_piece(contents, delims, left_ink, right_ink, block_end):
+    """(x, text) of the piece whose opening ink starts at left_ink and whose closing ink starts at right_ink.
+
+    A . side has no ink: the piece then starts at left_ink, or ends at block_end."""
+    inner, (opening, closing), unit = _delimiter_metrics(contents, delims)
+    x = left_ink - (opening.ink_left if opening else 0.0)
+    origin = right_ink - closing.ink_left if closing else block_end
+    return x, _around(contents, delims, (origin - x - (opening.advance if opening else 0.0) - inner) / unit)
+
+
 def _compose(tex: str):
     """(Layout, pieces) of an environment formula: what _figure draws and where."""
     kind, prefix, rows, suffix, delims, align = _split_environment(tex)
@@ -546,6 +615,12 @@ def _compose(tex: str):
     cells = [[fix(c) for c in r] for r in rows]
     if kind == "aligned":
         cells = [["{}" + c if i % 2 and _BINARY_START.match(c) else c for i, c in enumerate(r)] for r in cells]
+    scripts = ""
+    if kind in _MATRICES:
+        found, suffix = _scripts(suffix)
+        scripts = "".join("%s{%s}" % (mark, fix(found[mark])) for mark in "_^" if mark in found)
+        if scripts and not delims:
+            delims = (".", ".")  # something for the scripts to sit on
     prefix, suffix = fix(prefix), fix(suffix)
     metrics = [[_measure(c) for c in r] for r in cells]
     pm, sm = _measure(prefix), _measure(suffix)
@@ -559,31 +634,58 @@ def _compose(tex: str):
     sides = (None, None)
     if delims:
         _, top, bottom = _row_baselines(metrics)
-        picked = _rung("(", top - bottom)
+        if delims == (".", "."):
+            # nothing has to reach around the block, and the scripts sit at the contents' corners: the tallest within it
+            ladder = _ladder(".")
+            picked = ([r for r in ladder if r[0] <= top - bottom] or ladder[:1])[-1]
+        else:
+            picked = _rung("(", top - bottom)
         if picked is None:
             raise FormulaError("The matrix brackets can't reach this tall a block; use fewer or shorter rows.")
         contents = picked[3]
-        inner, (opening, closing), unit = _delimiter_metrics(contents, delims)
-        sides = tuple(d.ink_right - d.ink_left if d else None for d in (opening, closing))
-        both = lambda space: r"\left%s %s \hspace{%.4f} \right%s" % (delims[0], contents, space, delims[1])  # noqa: E731
-        brace = _measure(both(0.0))  # the space changes the width only: height and depth place the piece
-    layout = _layout("matrix" if kind in _MATRICES else kind, metrics, pm, sm, brace, align, sides)
+        # \| is two | bars: one in the delimiter piece like any other, its twin in a second piece further out
+        near = tuple("|" if d == r"\|" else d for d in delims)
+        far = tuple("|" if d == r"\|" else "." for d in delims)
+        inner, (opening, closing), unit = _delimiter_metrics(contents, near)
+        sides = [d.ink_right - d.ink_left if d else None for d in (opening, closing)]
+        if far != (".", "."):
+            _, (far_opening, far_closing), _ = _delimiter_metrics(contents, far)
+            for i, d in enumerate((far_opening, far_closing)):
+                if d:
+                    sides[i] += BAR_GAP * EM + d.ink_right - d.ink_left
+        brace = _measure(_around(contents, near, 0.0))  # the space changes the width only: height and depth place it
+    layout = _layout("matrix" if kind in _MATRICES else kind, metrics, pm, sm, brace, align, tuple(sides))
+    frames = []  # (x, text) of each delimiter piece
+    after = None  # where the piece with the scripts ends
     if delims:
-        # layout.brace[0] is where the left ink starts; the piece's origin is its side bearing before that. The space
-        # then puts the right glyph's ink DELIM_GAP from the block.
-        x0 = layout.brace[0] - (opening.ink_left if opening else 0.0)
-        origin = layout.block[1] + (DELIM_GAP * EM - closing.ink_left if closing else 0.0)
-        brace_tex = both((origin - x0 - (opening.advance if opening else 0.0) - inner) / unit)
-        brace = _measure(brace_tex)
-        layout = layout._replace(brace=(x0, layout.brace[1]))
+        # layout.brace[0] is where the left ink starts, and each closing ink starts a set distance past the block
+        start, end = layout.brace[0], layout.block[1]
+        right = end + DELIM_GAP * EM if closing else None
+        if far != (".", "."):
+            x, text = _delimiter_piece(contents, far, start,
+                                       right + closing.ink_right - closing.ink_left + BAR_GAP * EM
+                                       if far_closing else None, end)
+            frames.append((x, text))
+            if far_opening:
+                start += far_opening.ink_right - far_opening.ink_left + BAR_GAP * EM
+        frames.append(_delimiter_piece(contents, near, start, right, end))
+        if scripts:
+            i = 0 if far[1] != "." else -1  # the outermost closing delimiter carries them
+            x, text = frames[i]
+            frames[i] = (x, text + scripts)
+            after = x + _measure(text + scripts)[0]
+        layout = layout._replace(brace=(frames[0][0], layout.brace[1]))
+    elif layout.brace:
+        frames = [(layout.brace[0], brace_tex)]
     pieces = []
     for p in layout.pieces:
         text = prefix if p.role == "prefix" else suffix if p.role == "suffix" else cells[p.row][p.col]
         size = pm if p.role == "prefix" else sm if p.role == "suffix" else metrics[p.row][p.col]
-        pieces.append(Piece(p.role, p.row, p.col, text, p.x, p.y, size))
-    if layout.brace:
+        x = after + THIN * EM if p.role == "suffix" and after is not None else p.x
+        pieces.append(Piece(p.role, p.row, p.col, text, x, p.y, size))
+    for x, text in frames:
         role = "delimiters" if delims else "brace"
-        pieces.append(Piece(role, 0, 0, brace_tex, layout.brace[0], layout.brace[1], brace))
+        pieces.append(Piece(role, 0, 0, text, x, layout.brace[1], _measure(text) if delims else brace))
     return layout, tuple(pieces)
 
 
@@ -612,8 +714,9 @@ def _ink_box(fig, pieces):
             glyphs = _glyphs(piece.text)
             if not piece.text.startswith(r"\left. "):
                 xs.append((piece.x + glyphs[0][1]) / 72)
-            if not piece.text.endswith(r"\right."):
-                xs.append((piece.x + glyphs[-1][2]) / 72)
+            # without a closing delimiter or a script the piece ends in \right. and has no ink of its own out there
+            if not piece.text.endswith(r"\right.") and glyphs:
+                xs.append((piece.x + max(g[2] for g in glyphs)) / 72)
         else:
             box = artist.get_window_extent(renderer)  # pixels
             xs += [box.x0 / DPI, box.x1 / DPI]

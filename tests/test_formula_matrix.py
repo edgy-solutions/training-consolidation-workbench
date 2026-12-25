@@ -468,3 +468,248 @@ def test_the_route_draws_the_deck_form_and_names_what_it_refuses():
     assert ok.content == render_formula(env("pmatrix", BODY))
     bad = client.get(formula_link(env("smallmatrix", "a")))
     assert bad.status_code == 422 and "smallmatrix" in bad.json()["detail"]
+
+
+# ---- braces around a matrix, and scripts on it ---------------------------------------------------------------
+
+def braced(tex_inside, prefix="", after=""):
+    return f"{prefix}{{{tex_inside}}}{after}"
+
+
+@pytest.mark.parametrize("tex,left,right,scripts", [
+    (braced(deck("(", ")", BODY), after="^{T}"), "(", ")", "^{T}"),
+    (braced(deck("[", "]", BODY), prefix="B=", after="^{-1}"), "[", "]", "^{-1}"),
+    # rev-e's table escapes the bar for markdown; a single bar is what omml2latex writes, and both must draw
+    (braced(deck("|", ".", BODY), after="_{x=0}"), "|", ".", "_{x=0}"),
+    (braced(deck(r"\|", ".", BODY), after="_{x=0}"), "|", ".", "_{x=0}"),
+    (braced(env("matrix", BODY), after="^{T}"), ".", ".", "^{T}"),
+])
+def test_the_forms_a_deck_writes_for_a_script_on_a_matrix_draw(tex, left, right, scripts):
+    assert render_formula(tex).startswith(b"\x89PNG")
+    _, pieces = F._compose(F._clean(tex))
+    assert [p.text for p in pieces if p.role == "cell"] == ["a", "b", "c", "d"]
+    assert not [p for p in pieces if p.role == "suffix"]
+    frame = [p for p in pieces if p.role == "delimiters"]
+    scripted = [p for p in frame if p.text.endswith(scripts)]
+    assert len(scripted) == 1 and scripted[0].text.startswith(r"\left%s " % left)
+    assert scripted[0].text.endswith(r"\right%s%s" % (right, scripts))
+
+
+@pytest.mark.parametrize("scripts", ["", "^{T}", "_{0}^{-1}"])
+@pytest.mark.parametrize("inside", [env(k, BODY) for k in KINDS] + [
+    deck("(", ")", BODY), deck(r"\{", ".", BODY), deck(r"\|", r"\|", BODY), deck(".", ".", BODY),
+    deck("[", "]", BODY, kind="array")])
+def test_one_pair_of_braces_changes_nothing(inside, scripts):
+    plain = render_formula(f"A = {inside}{scripts} x")
+    assert render_formula(braced(inside, "A = ", scripts + " x")) == plain
+    assert render_formula(braced(f"  {inside}\n ", "A = ", scripts + " x")) == plain
+
+
+@pytest.mark.parametrize("a,b", [
+    ("^{B}_{A}", "_{A}^{B}"), ("^B _A", "_{A}^{B}"), (" ^ { B } _ { A }", "_{A}^{B}"), ("^T", "^{T}"),
+    (r"_\alpha", r"_{\alpha}"), (r"^\le", r"^{\leq}"),
+])
+@pytest.mark.parametrize("kind", ["matrix", "pmatrix", "Vmatrix"])
+def test_scripts_are_the_same_however_they_are_typed(kind, a, b):
+    assert render_formula(env(kind, BODY, suffix=a)) == render_formula(env(kind, BODY, suffix=b))
+
+
+def test_a_script_takes_one_character_and_the_rest_stays_the_suffix():
+    _, pieces = F._compose(F._clean(env("pmatrix", BODY, suffix="^-1 _{n} + y^2")))
+    assert [p.text for p in pieces if p.role == "delimiters"][0].endswith(r"\right)^{-}")
+    assert [p.text for p in pieces if p.role == "suffix"] == ["1 _{n} + y^2"]
+    _, pieces = F._compose(F._clean(env("pmatrix", BODY, suffix="^{-1} _n + y^2")))
+    assert [p.text for p in pieces if p.role == "delimiters"][0].endswith(r"\right)_{n}^{-1}")
+    assert [p.text for p in pieces if p.role == "suffix"] == ["+ y^2"]
+
+
+@pytest.mark.parametrize("kind", ["pmatrix", "Vmatrix", "matrix"])
+def test_the_deck_form_with_a_script_is_the_named_matrix(kind):
+    left, right = {"pmatrix": ("(", ")"), "Vmatrix": (r"\|", r"\|"), "matrix": (".", ".")}[kind]
+    assert render_formula(deck(left, right, BODY, suffix="^{T}")) == render_formula(env(kind, BODY, suffix="^{T}"))
+
+
+@pytest.mark.parametrize("kind", ["matrix", "pmatrix", "Vmatrix"])
+@pytest.mark.parametrize("scripts", ["^{T}", "_{x=0}", "_{0}^{-1}"])
+def test_the_suffix_starts_a_thin_space_after_the_scripted_piece(kind, scripts):
+    layout, pieces = F._compose(F._clean(env(kind, BODY, suffix=scripts + " g")))
+    piece = next(p for p in pieces if p.role == "delimiters" and p.text.endswith(scripts))
+    suffix = next(p for p in pieces if p.role == "suffix")
+    assert suffix.x == pytest.approx(piece.x + _measure(piece.text)[0] + 0.17 * EM)
+    if kind == "matrix":  # no delimiter: the script follows the block itself, with no delimiter gap
+        assert 0 <= piece.x + F._glyphs(piece.text)[0][0] - layout.block[1] < 0.1 * EM
+
+
+def column_runs(mask):
+    """(first, end) of every run of inked columns."""
+    edges = np.diff(np.concatenate(([0], mask.any(axis=0).astype(int), [0])))
+    return list(zip(np.nonzero(edges == 1)[0], np.nonzero(edges == -1)[0]))
+
+
+def block_parts(tex):
+    """(ink, ink left of the cells' block, ink right of it, the cells' (top, bottom) of ink) from the picture."""
+    layout, pieces = F._compose(F._clean(tex))
+    with rc_context({"mathtext.fontset": "cm"}):
+        x0 = crop_of(F._figure(pieces), pieces).x0 * F.DPI
+    ink = rgba(render_formula(tex))[:, :, 3] > 32
+    left, right = ink.copy(), ink.copy()
+    left[:, max(int(layout.block[0] * PX - x0), 0):] = False
+    right[:, :int(layout.block[1] * PX - x0) + 1] = False
+    middle = ink & ~left & ~right
+    return ink, left, right, (bounds(middle)[1], bounds(middle)[3])
+
+
+SCRIPTED = {  # (the matrix with {rows} and {s} for the scripts, runs of ink the closing side has)
+    "pmatrix": (lambda rows, s: env("pmatrix", rows, suffix=s), 1),
+    "bmatrix": (lambda rows, s: env("bmatrix", rows, suffix=s), 1),
+    "bar-dot": (lambda rows, s: deck(r"\|", ".", rows, suffix=s), 0),
+    "braced": (lambda rows, s: braced(env("matrix", rows), after=s), 0),
+}
+
+
+@pytest.mark.parametrize("suffix", ["", " g"])
+@pytest.mark.parametrize("mark,script", [("^", "T"), ("_", "0")])
+@pytest.mark.parametrize("n", [2, 8])
+@pytest.mark.parametrize("form", SCRIPTED)
+def test_a_script_sits_at_its_corner_of_the_block(form, n, mark, script, suffix):
+    make, closing = SCRIPTED[form]
+    tex = make(" \\\\ ".join([UPRIGHT] * n), f"{mark}{{{script}}}{suffix}")
+    ink, left, right, span = block_parts(tex)
+    for edge in (ink[0], ink[-1], ink[:, 0], ink[:, -1]):
+        assert not edge.any()
+    runs_ = column_runs(right)
+    assert len(runs_) == closing + 1 + bool(suffix), runs_  # delimiter, script, suffix, none touching
+    if closing:
+        columns = slice(*runs_[0])
+        span = (bounds(right[:, columns])[1], bounds(right[:, columns])[3])
+    elif left.any():
+        span = (bounds(left)[1], bounds(left)[3])
+    a, b = runs_[closing]
+    box = bounds(right[:, a:b])
+    centre, quarter = (box[1] + box[3]) / 2, (span[1] - span[0]) / 4
+    if mark == "^":
+        assert span[0] <= centre <= span[0] + quarter, (centre, span)
+    else:
+        assert span[1] - quarter <= centre <= span[1], (centre, span)
+
+
+@pytest.mark.parametrize("n", [2, 8])
+@pytest.mark.parametrize("form", SCRIPTED)
+def test_a_subscript_and_a_superscript_take_both_corners(form, n):
+    make, closing = SCRIPTED[form]
+    ink, _, right, span = block_parts(make(" \\\\ ".join([UPRIGHT] * n), "^{T}_{0}"))
+    scripts = right[:, column_runs(right)[closing][0]:]
+    middle = (span[0] + span[1]) // 2
+    assert scripts[:middle].any() and scripts[middle:].any()
+    for edge in (ink[0], ink[-1], ink[:, 0], ink[:, -1]):
+        assert not edge.any()
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_wide_script_at_the_end_is_neither_cut_off_nor_padded(kind):
+    for scripts in ("_{x=0}", "^{MMM}", "_{MMM}^{i}"):
+        assert max(margins(env(kind, rows_of(2, "H"), suffix=scripts))) <= 0.04 * F.DPI + 4
+
+
+def test_a_block_too_tall_for_brackets_still_takes_a_script_without_them():
+    tex = env("matrix", r" \\ ".join([r"\sum_{i=1}^{n} x_i"] * 8), suffix="^T")
+    assert render_formula(tex).startswith(b"\x89PNG")
+
+
+@pytest.mark.parametrize("scripts", ["^{}", r"_{\,}"])
+def test_an_empty_script_still_draws(scripts):
+    for kind in ("matrix", "pmatrix"):
+        assert render_formula(env(kind, BODY, suffix=scripts)).startswith(b"\x89PNG")
+
+
+# ---- the two bars of \| --------------------------------------------------------------------------------------
+
+def bar_pairs(tex):
+    """For each side of a \\| matrix, (gap, height, height) in pixels of its two bars."""
+    ink, left, right, _ = block_parts(tex)
+    out = []
+    for side in (left, right):
+        found = column_runs(side)
+        assert len(found) == 2, found
+        heights = [bounds(side[:, a:b])[3] - bounds(side[:, a:b])[1] for a, b in found]
+        out.append((found[1][0] - found[0][1], *heights))
+    return out
+
+
+def test_the_bars_of_a_norm_stay_as_far_apart_as_in_one_line():
+    one_line = column_runs(rgba(F._render(r"\|"))[:, :, 3] > 32)
+    natural = one_line[1][0] - one_line[0][1]
+    for make in (lambda rows: env("Vmatrix", rows), lambda rows: deck(r"\|", r"\|", rows)):
+        measured = [bar_pairs(make(" \\\\ ".join([UPRIGHT] * n))) for n in range(1, 9)]
+        gaps = [side[0] for pair in measured for side in pair]
+        assert max(gaps) - min(gaps) <= 1, gaps
+        assert all(abs(g - natural) <= 1 for g in gaps), (natural, gaps)
+        for pair in measured:
+            for _, a, b in pair:
+                assert abs(a - b) <= 1, pair
+
+
+@pytest.mark.parametrize("left,right", [(r"\|", "."), (".", r"\|"), (r"\|", ")"), ("(", r"\|")])
+@pytest.mark.parametrize("scripts", ["", "^{T}"])
+def test_a_norm_bar_on_one_side_only(left, right, scripts):
+    ink, l, r, _ = block_parts(deck(left, right, " \\\\ ".join([UPRIGHT] * 4), suffix=scripts))
+    for side, mask in ((left, l), (right, r)):
+        expected = {r"\|": 2, ".": 0}.get(side, 1)
+        if mask is r and scripts:
+            expected += 1
+        found = column_runs(mask)
+        assert len(found) == expected, side
+        if mask is r and scripts:  # the script comes after every bar: the bars are tall and the last run is not
+            heights = [bounds(mask[:, a:b])[3] - bounds(mask[:, a:b])[1] for a, b in found]
+            assert heights[-1] < 0.3 * ink.shape[0] and all(h > 0.6 * ink.shape[0] for h in heights[:-1]), heights
+    for edge in (ink[0], ink[-1], ink[:, 0], ink[:, -1]):
+        assert not edge.any()
+
+
+# ---- other spellings, and the array's position option --------------------------------------------------------
+
+@pytest.mark.parametrize("spelling,canonical", [
+    (r"\vert", "|"), (r"\lvert", "|"), (r"\rvert", "|"), (r"\Vert", r"\|"), (r"\lVert", r"\|"), (r"\rVert", r"\|"),
+    (r"\lbrace", r"\{"), (r"\rbrace", r"\}"), (r"\lbrack", "["), (r"\rbrack", "]")])
+def test_each_spelling_of_a_delimiter_draws_as_the_canonical_one(spelling, canonical):
+    for left, right, want_left, want_right in ((spelling, ".", canonical, "."), (".", spelling, ".", canonical),
+                                               (spelling, spelling, canonical, canonical)):
+        assert render_formula(deck(left, right, BODY)) == render_formula(deck(want_left, want_right, BODY))
+
+
+@pytest.mark.parametrize("option", ["[t]", "[b]", "[c]", " [t] "])
+def test_an_array_position_option_is_ignored(option):
+    plain = render_formula(env("array", BODY))
+    assert render_formula(r"\begin{array}%s{cc} %s \end{array}" % (option, BODY)) == plain
+
+
+@pytest.mark.parametrize("tex,says", [
+    (env("pmatrix", BODY, suffix="^a_b^c"), "A matrix takes one _ and one ^ at most."),
+    (env("matrix", BODY, suffix="^a^b"), "A matrix takes one _ and one ^ at most."),
+    (env("bmatrix", BODY, suffix="_{a} _{b}"), "A matrix takes one _ and one ^ at most."),
+    (braced(env("aligned", "a &= b")), "Can't draw this formula: "),
+    (braced(env("cases", "a & b")), "Can't draw this formula: "),
+    (braced(braced(env("matrix", BODY))), "Can't draw this formula: "),
+    (braced(braced(env("pmatrix", BODY)), after="^{T}"), "Can't draw this formula: "),
+    (braced(braced(deck("(", ")", BODY))), "Can't draw this formula: "),
+    (braced(deck("(", ")", BODY, kind="matrix") + " x"), "Can't draw this formula: "),
+    (r"\left( {\begin{matrix} a \end{matrix}} \right)", "can't reach around an environment"),
+    (braced(r"\left( \begin{pmatrix} a \end{pmatrix} \right)"), "can't reach around an environment"),
+    (env("pmatrix", BODY, suffix="^"), "Can't draw this formula: "),
+    (env("pmatrix", r" \\ ".join([r"\sum_{i=1}^{n} x_i"] * 8), suffix="^T"), "brackets can't reach"),
+])
+def test_what_is_still_refused(tex, says):
+    with pytest.raises(FormulaError) as e:
+        render_formula(tex)
+    assert says in str(e.value)
+
+
+@pytest.mark.parametrize("scripts", ["^{T}", "_{0}"])
+@pytest.mark.parametrize("n", [1, 2, 4, 8])
+def test_a_script_sits_as_far_from_the_outer_bar_as_from_a_single_bar(n, scripts):
+    def clearance(kind):
+        right = block_parts(env(kind, " \\\\ ".join([UPRIGHT] * n), suffix=scripts))[2]
+        found = column_runs(right)
+        return found[-1][0] - found[-2][1]
+
+    assert clearance("Vmatrix") == pytest.approx(clearance("vmatrix"), abs=2)
