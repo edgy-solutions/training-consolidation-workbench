@@ -1,0 +1,66 @@
+"""An italic letter or an integral sign inks past the text's box: the picture keeps that ink."""
+import io
+
+import pytest
+from matplotlib import rc_context
+from matplotlib.figure import Figure
+from PIL import Image
+
+from src.publishing import formula as F
+from src.publishing.formula import render_formula
+
+OVERHANG = [r"\int", r"\oint", r"\iint", "V", r"U = 5\,V", r"\mathit{f}", r"a \int", r"\int\int"]
+ALIGNED = r"\begin{aligned} a &= b + c \\ d &= e \end{aligned}"
+ALIGNED_V = r"\begin{aligned} U &= 5\,V \end{aligned}"
+CLEAR = round(0.04 * F.DPI) - 1
+
+
+def saved(tex, pad):
+    """The formula saved by a plain savefig with this pad: what master did when pad is 0.04."""
+    tex = F._clean(tex)
+    with rc_context({"mathtext.fontset": "cm"}):
+        if F._is_environment(tex):
+            fig = F._figure(F._compose(tex)[1])
+        else:
+            fig = Figure()
+            fig.text(0, 0, f"${F._tighten(F._rewrite(tex))}$", fontsize=F.FONT_SIZE, color=F.COLOR)
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=F.DPI, transparent=True, bbox_inches="tight", pad_inches=pad)
+    return buf.getvalue()
+
+
+def ink(png):
+    """(width, height), (left, top, right, bottom) of the ink."""
+    im = Image.open(io.BytesIO(png))
+    return im.size, im.getchannel("A").getbbox()
+
+
+@pytest.mark.parametrize("tex", OVERHANG + [ALIGNED_V])
+def test_clear_space_on_every_side(tex):
+    (w, h), (left, top, right, bottom) = ink(render_formula(tex))
+    assert min(left, top, w - right, h - bottom) >= CLEAR
+
+
+@pytest.mark.parametrize("tex", OVERHANG + [ALIGNED_V])
+def test_the_ink_is_not_cut(tex):
+    _, (left, top, right, bottom) = ink(render_formula(tex))
+    _, (wl, wt, wr, wb) = ink(saved(tex, 0.5))
+    assert (right - left, bottom - top) == (wr - wl, wb - wt)
+
+
+def test_the_formula_does_not_move():
+    (_, h), box = ink(render_formula(r"U = 5\,V"))
+    assert h == 93
+    assert box[:2] == (13, 12)
+
+
+@pytest.mark.parametrize("tex", ["x", r"\int x", r"\frac{a}{b}", r"\sqrt{f}", "E = mc^2", ALIGNED])
+def test_a_formula_whose_ink_fits_is_the_plain_save(tex):
+    assert render_formula(tex) == saved(tex, 0.04)
+
+
+@pytest.mark.parametrize("tex", ["V", ALIGNED_V])
+def test_a_recut_picture_keeps_its_dpi(tex):
+    png = render_formula(tex)
+    assert png != saved(tex, 0.04)  # it was re-cut
+    assert tuple(round(d) for d in Image.open(io.BytesIO(png)).info["dpi"]) == (F.DPI, F.DPI)

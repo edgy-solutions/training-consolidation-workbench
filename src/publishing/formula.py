@@ -30,6 +30,9 @@ starts a right-hand aligned cell is spaced as binary, as in TeX.
 Refused with a message of their own: other environments (matrix...), \\\\ outside an environment, & beside one,
 a second or nested environment, and an environment with nothing in any cell. Still refused with the parser's
 message: \\boxed, \\underbrace/\\overbrace, \\SI and \\ce.
+
+An italic letter or an integral sign inks past the text's box, so a picture whose ink reaches an edge is saved
+again with a wider pad and cut around the ink (_save); every other picture is the plain tight save.
 """
 import io
 import re
@@ -42,12 +45,15 @@ import matplotlib
 matplotlib.use("Agg")
 from matplotlib import rc_context  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
+from PIL import Image  # noqa: E402
 
 ROUTE = "/source/formula.png"
 MAX_TEX = 400
 FONT_SIZE = 28
 DPI = 200
 COLOR = "#1a1a1a"
+PAD = 0.04  # clear space around a formula, inches
+WIDE_PAD = 0.5  # the pad of the second save, when ink overhangs the text's box
 
 
 class FormulaError(ValueError):
@@ -202,14 +208,36 @@ def _tighten(tex: str) -> str:
     return "".join(out)
 
 
+def _savefig(fig, pad: float) -> bytes:
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=DPI, transparent=True, bbox_inches="tight", pad_inches=pad)
+    return buf.getvalue()
+
+
+def _save(fig) -> bytes:
+    """The figure as a PNG that cuts off no ink. The tight box is the text's box, which an overhanging glyph leaves."""
+    png = _savefig(fig, PAD)
+    image = Image.open(io.BytesIO(png))
+    w, h = image.size
+    ink = image.getchannel("A").getbbox()
+    if not ink or (ink[0] > 0 and ink[1] > 0 and ink[2] < w and ink[3] < h):
+        return png
+    wide = Image.open(io.BytesIO(_savefig(fig, WIDE_PAD)))
+    left, top, right, bottom = wide.getchannel("A").getbbox()
+    off, grow = round((WIDE_PAD - PAD) * DPI), round(PAD * DPI)  # off: where the plain picture sits in the wide one
+    box = (max(min(off, left - grow), 0), max(min(off, top - grow), 0),
+           min(max(off + w, right + grow), wide.width), min(max(off + h, bottom + grow), wide.height))
+    buf = io.BytesIO()
+    wide.crop(box).save(buf, format="png", dpi=(DPI, DPI))
+    return buf.getvalue()
+
+
 @lru_cache(maxsize=256)
 def _render(tex: str) -> bytes:
     with rc_context({"mathtext.fontset": "cm"}):
         fig = Figure()
         fig.text(0, 0, f"${tex}$", fontsize=FONT_SIZE, color=COLOR)
-        buf = io.BytesIO()
-        fig.savefig(buf, format="png", dpi=DPI, transparent=True, bbox_inches="tight", pad_inches=0.04)
-    return buf.getvalue()
+        return _save(fig)
 
 
 # ---- environments: aligned and cases, laid out here and drawn cell by cell -------------------------------------
@@ -462,9 +490,7 @@ def _figure(pieces):
 def _render_environment(tex: str) -> bytes:
     _, pieces = _compose(tex)
     with rc_context({"mathtext.fontset": "cm"}):
-        buf = io.BytesIO()
-        _figure(pieces).savefig(buf, format="png", dpi=DPI, transparent=True, bbox_inches="tight", pad_inches=0.04)
-    return buf.getvalue()
+        return _save(_figure(pieces))
 
 
 def render_formula(tex: str) -> bytes:
