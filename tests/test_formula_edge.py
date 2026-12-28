@@ -15,6 +15,8 @@ OVERHANG = [r"\int", r"\oint", r"\iint", "V", r"U = 5\,V", r"\mathit{f}", r"a \i
 TYPED_OVERHANG = [r"\!ƒ", r"\!∫", r"\!μ", r"\!∮"]
 # #64's stacks: a row overhangs like a formula does
 STACK_OVERHANG = [r"\substack{\int\\j}", r"x_{\substack{\int\\V}}", r"\!\substack{a\\b}"]
+# #58's braces: the text beside a brace overhangs like a formula does
+BRACE_OVERHANG = [r"\underbrace{a}_{n} V", r"\overbrace{a}^{n} V"]
 ALIGNED = r"\begin{aligned} a &= b + c \\ d &= e \end{aligned}"
 ALIGNED_V = r"\begin{aligned} U &= 5\,V \end{aligned}"
 CLEAR = round(0.04 * F.DPI) - 1
@@ -25,7 +27,9 @@ def saved(tex, pad):
     tex = F._typed(F._clean(tex))
     with F._PARSER, rc_context({"mathtext.fontset": "cm"}):
         F._fresh_parser()
-        if F._is_environment(tex):
+        if F._BRACE_COMMAND.search(tex):
+            fig = F._brace_figure(*F._compose_braces(tex))
+        elif F._is_environment(tex):
             fig = F._figure(F._compose(tex)[1])
         else:
             fig = Figure()
@@ -41,13 +45,13 @@ def ink(png):
     return im.size, im.getchannel("A").getbbox()
 
 
-@pytest.mark.parametrize("tex", OVERHANG + TYPED_OVERHANG + STACK_OVERHANG + [ALIGNED_V])
+@pytest.mark.parametrize("tex", OVERHANG + TYPED_OVERHANG + STACK_OVERHANG + BRACE_OVERHANG + [ALIGNED_V])
 def test_clear_space_on_every_side(tex):
     (w, h), (left, top, right, bottom) = ink(render_formula(tex))
     assert min(left, top, w - right, h - bottom) >= CLEAR
 
 
-@pytest.mark.parametrize("tex", OVERHANG + TYPED_OVERHANG + STACK_OVERHANG + [ALIGNED_V])
+@pytest.mark.parametrize("tex", OVERHANG + TYPED_OVERHANG + STACK_OVERHANG + BRACE_OVERHANG + [ALIGNED_V])
 def test_the_ink_is_not_cut(tex):
     _, (left, top, right, bottom) = ink(render_formula(tex))
     _, (wl, wt, wr, wb) = ink(saved(tex, 0.5))
@@ -60,7 +64,8 @@ def test_the_formula_does_not_move():
     assert box[:2] == (13, 12)
 
 
-@pytest.mark.parametrize("tex", ["x", r"\int x", r"\frac{a}{b}", r"\sqrt{f}", "E = mc^2", ALIGNED])
+@pytest.mark.parametrize("tex", ["x", r"\int x", r"\frac{a}{b}", r"\sqrt{f}", "E = mc^2", ALIGNED,
+                                 r"\underbrace{a+b}_{n}"])
 def test_a_formula_whose_ink_fits_is_the_plain_save(tex):
     assert render_formula(tex) == saved(tex, 0.04)
 
@@ -79,7 +84,7 @@ def test_a_formula_with_no_ink_still_draws(tex):
     assert png == saved(tex, 0.04)
 
 
-@pytest.mark.parametrize("tex", TYPED_OVERHANG + STACK_OVERHANG)
+@pytest.mark.parametrize("tex", TYPED_OVERHANG + STACK_OVERHANG + BRACE_OVERHANG)
 def test_a_plain_save_cuts_the_typed_and_stacked_overhang(tex):
     # the cases above would pass without the recut if these did not reach an edge
     (w, h), (left, _, right, _) = ink(saved(tex, 0.04))

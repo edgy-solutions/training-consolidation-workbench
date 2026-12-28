@@ -12,8 +12,13 @@ A few LaTeX spellings mathtext lacks are rewritten to ones it draws, at draw tim
 never changed), by _rewrite: \\le, \\ge -> \\leq, \\geq; \\tfrac -> \\frac; \\stackrel{a}{b} -> \\overset{a}{b};
 \\xrightarrow{k}, \\xleftarrow{k} -> \\overset{k}{\\rightarrow}, \\overset{k}{\\leftarrow}; \\bm -> \\boldsymbol;
 \\npreceq, \\nsucceq -> \\npreccurlyeq, \\nsucccurlyeq; \\textsf{a b} -> \\mathsf{a\\ b};
-\\tag{n} -> a trailing \\quad(n); \\ce{...} -> upright chemistry (see _ce). Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their
-l/r forms), \\label, \\nonumber, \\color, and \\textcolor{c}{x} -> x.
+\\surd -> the radical sign as a character, which STIXGeneral draws (mathtext has no name for it);
+\\tag{n} -> a trailing \\quad(n); \\ce{...} -> upright chemistry (see _ce); siunitx's \\num, \\si, \\unit, \\SI
+and \\qty -> the number and unit they stand for (_siunitx). A unit typed as characters draws as its command does
+(µ, Ω, °, raised digits; other non-ASCII ones are refused), \\kg, \\um, \\kHz and the other short forms are units
+(_SHORT), and a \\pm before a unit or an exponent is bracketed (_number).
+Dropped: \\displaystyle, \\textstyle, \\big/\\Big/\\bigg/\\Bigg (and their l/r forms), \\label, \\nonumber,
+\\color, and \\textcolor{c}{x} -> x.
 \\mathop{X}\\limits, \\operatorname*{n} and \\int\\limits put scripts under and over (\\sum\\limits -> \\sum); bare \\mathop{X} -> {X},
 but a \\mathop name of two or more letters becomes \\operatorname.
 \\substack{a \\\\ b} is mathtext's own, with a strut before each row so that rows are evenly spaced and an empty
@@ -24,6 +29,9 @@ where mathtext draws them (_tighten).
 Before all of that, typed characters that mathtext would draw as other glyphs are rewritten (_typed): in math
 \\pm, \\mu, degrees, superscript and subscript runs, fractions, a few signs, accented A and odd spaces; inside
 \\text only the micro sign and spaces. Those with no rewrite, and those with no glyph at all, are refused.
+
+\\underbrace{B} and \\overbrace{B}, with a label after _ or ^ (also as \\mathop{\\underbrace{B}}\\limits_{L}), are
+laid out here too: at the top level of a one-line formula, several side by side if wanted (_split_braces).
 
 Two environments are laid out here, not by mathtext (which has none): a formula is
 [prefix] \\begin{E} body \\end{E} [suffix] with E = aligned or cases, exactly one environment. Rows split on
@@ -37,16 +45,19 @@ pairs (8 columns), and as many cases rows as the brace construction reaches (_br
 starts a right-hand aligned cell is spaced as binary, as in TeX.
 
 Refused with a message of their own: other environments (matrix...), \\\\ outside an environment and \\substack, & beside one,
-a second or nested environment, and an environment with nothing in any cell. Still refused with the parser's
-message: \\boxed, \\underbrace/\\overbrace and \\SI.
+a second or nested environment, and an environment with nothing in any cell; an \\underbrace or \\overbrace that is
+not at the top level (inside braces, \\left...\\right or another brace, or as a script), that is in a formula with an
+environment, that has no {part} or an empty one, or whose label is missing or on the wrong side. Still refused with
+the parser's message: \\boxed.
 
 An italic letter or an integral sign inks past the text's box, so a picture whose ink reaches an edge is saved
 again with a wider pad and cut around the ink (_save); every other picture is the plain tight save.
 """
 import io
+import os
 import re
 import threading
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import NamedTuple
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -55,7 +66,12 @@ import matplotlib
 matplotlib.use("Agg")
 from matplotlib import rc_context  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
-from matplotlib.font_manager import findfont, get_font  # noqa: E402
+from matplotlib.font_manager import FontProperties, findfont, get_font  # noqa: E402
+from matplotlib.ft2font import FT2Font  # noqa: E402
+from matplotlib.patches import PathPatch  # noqa: E402
+from matplotlib.path import Path  # noqa: E402
+from matplotlib.textpath import TextPath  # noqa: E402
+from matplotlib.transforms import Affine2D  # noqa: E402
 from PIL import Image  # noqa: E402
 
 ROUTE = "/source/formula.png"
@@ -65,6 +81,7 @@ DPI = 200
 COLOR = "#1a1a1a"
 PAD = 0.04  # clear space around a formula, inches
 WIDE_PAD = 0.5  # the pad of the second save, when ink overhangs the text's box
+_CMEX = os.path.join(matplotlib.get_data_path(), "fonts", "ttf", "cmex10.ttf")  # TeX's brace tips
 MAX_ROWS = 8  # in an environment, and in a \\substack
 
 
@@ -86,7 +103,7 @@ CE_CHAR = r"Can't draw this \ce: {} isn't drawn there."  # .format(the character
 CE_ARROW = r"An arrow in \ce takes at most two labels, as in ->[above][below]."
 CE_SPACE = r"Put a space on each side of an arrow or a + in \ce, as in \ce{A + B -> C}."
 CE_ARROW_KIND = r"Can't draw this arrow in \ce: {}. The arrows drawn are ->, <-, <-> and <=>."  # .format(arrow)
-TEXT_MATH = r"Put \ce outside \text, as in \text{water } \ce{H2O}."
+TEXT_MATH = r"Put \ce, \num, \si, \unit, \SI and \qty outside \text, as in \text{about } \SI{3}{\metre}."
 _AMPERSAND = re.compile(r"(?<!\\)&")  # \& is a printed ampersand
 _ENV_WORD = re.compile(r"\\(?:begin|end)(?![A-Za-z])")
 
@@ -159,6 +176,7 @@ _WORD = re.compile(r"\\([A-Za-z]+)(?![A-Za-z])")
 _RENAME = {"le": "leq", "ge": "geq", "tfrac": "frac", "bm": "boldsymbol",
            # PowerPoint's converter writes U+22E0 and U+22E1 as these; mathtext has the same glyphs under these names
            "npreceq": "npreccurlyeq", "nsucceq": "nsucccurlyeq"}
+_SURD = "\u221a"  # the radical sign alone, TeX's \surd: mathtext keeps it only for its own \sqrt
 # a command and the spaces after it, an escaped character, a script mark and the spaces after it, or spaces
 _SANS_SPACE = re.compile(r"(\\[A-Za-z]+)(\s*)|\\.|([\^_])\s*|\s+")
 _DROP = {"displaystyle", "textstyle", "nonumber"} | {
@@ -237,6 +255,303 @@ def _gap(out: list, tex: str, pos: int) -> str:
 
     Anywhere else a space would cost something: mathtext does not carry ^ or _ across one, and \\text draws it."""
     return " " if tex[pos:pos + 1].isalpha() and _ENDS_IN_COMMAND.search("".join(out)) else ""
+
+
+# ---- siunitx: \num, \si, \unit, \SI and \qty, rewritten into mathtext ----------------------------------------
+
+_PREFIXES = {
+    "yocto": "y", "zepto": "z", "atto": "a", "femto": "f", "pico": "p", "nano": "n", "micro": r"\mu",
+    "milli": "m", "centi": "c", "deci": "d", "deca": "da", "deka": "da", "hecto": "h", "kilo": "k",
+    "mega": "M", "giga": "G", "tera": "T", "peta": "P", "exa": "E", "zetta": "Z", "yotta": "Y"}
+_UNITS = {
+    "metre": "m", "meter": "m", "gram": "g", "second": "s", "ampere": "A", "kelvin": "K", "mole": "mol",
+    "candela": "cd", "hertz": "Hz", "newton": "N", "pascal": "Pa", "joule": "J", "watt": "W", "coulomb": "C",
+    "volt": "V", "farad": "F", "ohm": r"\Omega", "siemens": "S", "weber": "Wb", "tesla": "T", "henry": "H",
+    "lumen": "lm", "lux": "lx", "becquerel": "Bq", "gray": "Gy", "sievert": "Sv", "katal": "kat",
+    "litre": "L", "liter": "L", "minute": "min", "hour": "h", "day": "d", "tonne": "t", "electronvolt": "eV",
+    "bar": "bar", "radian": "rad", "steradian": "sr", "hectare": "ha", "dalton": "Da", "byte": "B",
+    "bit": "bit", "decibel": "dB", "percent": r"\%", "degree": r"^{\circ}",
+    "degreeCelsius": r"{}^{\circ}\mathrm{C}", "arcminute": r"^{\prime}", "arcsecond": r"^{\prime\prime}"}
+
+PREFIX_ALONE = r"A prefix such as \kilo needs a unit after it, such as \kilo\metre."
+MISPLACED_QUALIFIER = r"\per needs a unit after it; \squared, \cubed and \tothe need one before."
+PRE_UNIT = r"A unit before the number isn't drawn; write it outside \SI."
+
+
+UNIT_CHARACTER = "Can't draw {} in a unit: write it as a command, such as \\micro for µ or \\ohm for Ω."
+SHORT_PREFIX = r"A short unit such as \kg has its prefix already: write \kilo\gram or \kg."
+# siunitx's short forms as (prefix, symbol); \kilogram is its base unit. No \pm (picometre): that is plus-minus.
+_SHORT = {
+    "kilogram": ("k", "g"), "kg": ("k", "g"), "g": ("", "g"), "mg": ("m", "g"), "km": ("k", "m"), "m": ("", "m"),
+    "cm": ("c", "m"), "mm": ("m", "m"), "um": (r"\mu", "m"), "nm": ("n", "m"), "s": ("", "s"), "ms": ("m", "s"),
+    "us": (r"\mu", "s"), "ns": ("n", "s"), "Hz": ("", "Hz"), "kHz": ("k", "Hz"), "MHz": ("M", "Hz"),
+    "GHz": ("G", "Hz"), "N": ("", "N"), "kN": ("k", "N"), "Pa": ("", "Pa"), "kPa": ("k", "Pa"), "MPa": ("M", "Pa"),
+    "V": ("", "V"), "mV": ("m", "V"), "kV": ("k", "V"), "W": ("", "W"), "mW": ("m", "W"), "kW": ("k", "W"),
+    "MW": ("M", "W"), "J": ("", "J"), "kJ": ("k", "J"), "eV": ("", "eV"), "keV": ("k", "eV"), "MeV": ("M", "eV"),
+    "K": ("", "K"), "mol": ("", "mol"), "A": ("", "A"), "mA": ("m", "A"), "L": ("", "L"), "mL": ("m", "L")}
+
+
+def _unknown_unit(what: str) -> FormulaError:
+    return FormulaError(f"Can't draw this unit: {what} isn't a unit, prefix or qualifier I know.")
+
+
+def _option(s: str, i: int):
+    """The index after the [...] starting at s[i] (spaces skipped), a ] inside braces not closing it; None if absent."""
+    while i < len(s) and s[i] == " ":
+        i += 1
+    if i >= len(s) or s[i] != "[":
+        return None
+    depth, j = 0, i + 1
+    while j < len(s):
+        if s[j] == "\\":
+            j += 2
+            continue
+        if s[j] == "{":
+            depth += 1
+        elif s[j] == "}":
+            depth -= 1
+        elif s[j] == "]" and depth == 0:
+            return j + 1
+        j += 1
+    return None
+
+
+_PLUS_MINUS = re.compile(r"\+ *-")
+_BY = re.compile(r"(?<=[\d.,)]) *x *(?=[\d.(+-])")
+_LOOSE_SPACE = re.compile(r"(\\[A-Za-z]+ )(?=[A-Za-z])| +")  # the space that ends a command before a letter stays
+_EXPONENT = re.compile(r"(\\[A-Za-z]+)|[eE]([+-]?\d+)")  # the first branch steps over commands
+
+
+_DECIMAL_COMMA = re.compile(r"(?<=\d),(?=\d)")  # braced, or mathtext spaces it as a list: 1, 000
+_INNER_PM = re.compile(r"(?<=.)\\pm(?![A-Za-z])")  # a \pm with something before it
+# what 10^{n} is multiplied onto: a number, a bracket, or a symbol's command (not an operator or a relation)
+_FACTOR_END = re.compile(r"(?:[\d.,)]|\\(?!(?:times|cdot|div|pm|mp|approx|sim|simeq|equiv|cong|propto|le|leq|ge|geq"
+                         r"|ll|gg|ne|neq|to|rightarrow|gtrsim|lesssim) ?$)[A-Za-z]+ ?)$")
+
+
+def _bracketed(n: str) -> bool:
+    """Whether n is one bracket from its first character to its last, as in (1.5 \\pm 0.2)."""
+    depth = 0
+    for i, c in enumerate(n):
+        depth += {"(": 1, ")": -1}.get(c, 0)
+        if depth == 0:
+            return i == len(n) - 1 and c == ")"
+    return False
+
+
+def _number(n: str, before_unit: bool = False) -> str:
+    n = _BY.sub(r"\\times ", _PLUS_MINUS.sub(r"\\pm ", n))
+    n = _LOOSE_SPACE.sub(lambda m: m.group(1) or "", n)
+    n = _DECIMAL_COMMA.sub("{,}", n)
+    # an exponent or a unit belongs to both numbers of a ±, so they are bracketed, as siunitx does
+    exponent = next((m for m in _EXPONENT.finditer(n) if m.group(2)), None)
+    if exponent or before_unit:
+        end = exponent.start() if exponent else len(n)
+        if _INNER_PM.search(n, 0, end) and not _bracketed(n[:end]):
+            n = "(%s)%s" % (n[:end], n[end:])
+
+    def power(m):
+        if m.group(1):
+            return m.group(1)
+        times = r"\times" if _FACTOR_END.search(n[:m.start()]) else ""
+        return "%s10^{%s}" % (times, m.group(2))
+
+    return _EXPONENT.sub(power, n)
+
+
+def _upright(prefix: str, symbol: str) -> str:
+    """One unit: letters in one \\mathrm{}; \\mu, \\Omega, \\% and the degree forms outside it."""
+    before = ""
+    if prefix.startswith("\\"):
+        before, prefix = prefix, ""
+    if symbol.isalpha():
+        return before + r"\mathrm{%s}" % (prefix + symbol)
+    return before + (r"\mathrm{%s}" % prefix if prefix else "") + symbol
+
+
+_TOKEN = re.compile(r"\\([A-Za-z]+)|(\\.)|([\s.~]+)|([A-Za-z]+|.)")
+
+
+def _macro_unit(u: str) -> str:
+    units = []  # [prefix, symbol, power or None, after \per]
+    prefix = power = None
+    per = False
+    pos = 0
+    while pos < len(u):
+        m = _TOKEN.match(u, pos)
+        word, escape, gap, other = m.groups()
+        pos = m.end()
+        if gap:
+            continue
+        if escape == r"\%":
+            word = "percent"
+        elif word is None:
+            raise _unknown_unit(escape or other)
+        elif word == "mu":  # a typed µ before a unit command, as in µ\metre, which _typed has written as \mu
+            word = "micro"
+        if word in _SHORT:
+            short_prefix, symbol = _SHORT[word]
+            if prefix is not None and short_prefix:
+                raise FormulaError(SHORT_PREFIX)
+            units.append([prefix or short_prefix, symbol, power, per])  # \kilo\m is \kilo\metre, as in siunitx
+            prefix = power = None
+            per = False
+            continue
+        if word in _UNITS:
+            units.append([prefix or "", _UNITS[word], power, per])
+            prefix = power = None
+            per = False
+            continue
+        if word not in _PREFIXES and word not in ("per", "square", "cubic", "raiseto", "squared", "cubed", "tothe"):
+            raise _unknown_unit("\\" + word)
+        if prefix is not None:
+            raise FormulaError(PREFIX_ALONE)
+        if word in _PREFIXES:
+            prefix = _PREFIXES[word]
+            continue
+        argument = None
+        if word in ("tothe", "raiseto"):
+            group = _group(u, pos)
+            if not group or not group[0].strip():
+                raise FormulaError(rf"\{word} needs a power, such as \{word}{{4}}.")
+            argument, pos = group[0].strip(), group[1]
+        if word == "per":
+            if per or power is not None:
+                raise FormulaError(MISPLACED_QUALIFIER)
+            per = True
+        elif word in ("square", "cubic", "raiseto"):
+            power = argument or {"square": "2", "cubic": "3"}[word]
+        else:  # squared, cubed, tothe: the unit before
+            if not units or per or power is not None:
+                raise FormulaError(MISPLACED_QUALIFIER)
+            units[-1][2] = argument or {"squared": "2", "cubed": "3"}[word]
+    if prefix is not None:
+        raise FormulaError(PREFIX_ALONE)
+    if per:
+        raise FormulaError(MISPLACED_QUALIFIER)
+    if power is not None:
+        raise FormulaError(r"\square, \cubic and \raiseto need a unit after them.")
+
+    out = []
+    for prefix, symbol, power, per in units:
+        text = _upright(prefix, symbol)
+        if per:
+            power = power or "1"
+            power = power[1:] if power.startswith("-") else "-" + power.lstrip("+")
+        if power:
+            if symbol.startswith("^"):  # ^{\circ}^{2} is a double superscript
+                text = "{%s}" % text
+            text += "^{%s}" % power
+        out.append(text)
+    return r"\,".join(out)
+
+
+_TYPED = {"\u00b5": r"\mu", "\u03bc": r"\mu", "\u03a9": r"\Omega", "\u2126": r"\Omega",
+          "\u00b7": r"\cdot", "\u22c5": r"\cdot"}  # a middle dot between two units is their product
+# what _typed has already written for a typed µ, ∙ and °: the only commands a typed unit holds
+_TYPED_WORDS = frozenset(("mu", "cdot", "circ"))
+_TYPED_DEGREE = re.compile(r"\{\}\^\{\\circ\}")
+_FRACTION = re.compile(r"\\frac(?![A-Za-z])")  # _typed writes a typed ½ as \frac{1}{2}
+UNIT_FRACTION = r"A unit can't hold a fraction such as ½: write \per for one unit over another, as in \metre\per\second."
+_RAISED = re.compile("[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+")
+_LOWERED = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-")
+
+
+def _script_argument(a: str) -> str:
+    """A power or a subscript of a typed unit, as typed, but with typed characters drawn as their commands."""
+    a = a.translate(_LOWERED)
+    for c in a:
+        if not c.isascii() and c not in _TYPED and c != "°":
+            raise FormulaError(UNIT_CHARACTER.format(c))
+    return "".join("{%s}" % _TYPED[c] if c in _TYPED else r"{\circ}" if c == "°" else c for c in a)
+
+
+def _literal_unit(u: str) -> str:
+    out, pos = [], 0
+    while pos < len(u):
+        c = u[pos]
+        degree = _TYPED_DEGREE.match(u, pos)
+        if degree:  # a typed °: in °C and °F the unit's own sign, spaced off the number; alone it is set against it
+            pos = degree.end()
+            out.append(r"{}^{\circ}" if u[pos:pos + 1] in ("C", "F") else r"^{\circ}")
+            continue
+        run = re.compile(r"[A-Za-z]+").match(u, pos)
+        if run:
+            out.append(r"\mathrm{%s}" % run.group(0))
+            pos = run.end()
+            continue
+        run = _RAISED.match(u, pos)
+        if run:
+            out.append("^{%s}" % run.group(0).translate(_LOWERED))
+            pos = run.end()
+            continue
+        pos += 1
+        if c in ".~":
+            out.append(r"\,")
+        elif c == "\\":
+            word = _WORD.match(u, pos - 1)
+            if word and word.group(1) in ("mu", "cdot"):  # _typed's \mu for µ and \cdot for ∙
+                out.append("\\" + word.group(1))
+                pos = word.end()
+                continue
+            if u[pos:pos + 1] != "%":
+                raise _unknown_unit(u[pos - 1:pos + 1])
+            out.append(r"\%")
+            pos += 1
+        elif c in "^_":  # its argument is kept as typed
+            while u[pos:pos + 1] == " ":
+                pos += 1
+            group = _group(u, pos)
+            end = group[1] if group else pos + 1
+            out.append(c + _script_argument(u[pos:end]))
+            pos = end
+        elif c in _TYPED:
+            out.append(_TYPED[c])
+        elif c == "°":  # in °C and °F the sign is the unit's own, spaced off the number; alone it is set against it
+            out.append(r"{}^{\circ}" if u[pos:pos + 1] in ("C", "F") else r"^{\circ}")
+        elif not c.isascii():
+            raise FormulaError(UNIT_CHARACTER.format(c))
+        elif c != " ":
+            out.append(c)
+    return "".join(out)
+
+
+def _unit(u: str) -> str:
+    """A unit: siunitx's commands (\\metre), or typed (m, µm, m²), as _typed has rewritten it."""
+    if _FRACTION.search(u):
+        raise FormulaError(UNIT_FRACTION)
+    if any(m.group(1) not in _TYPED_WORDS for m in _WORD.finditer(u)):
+        return _macro_unit(u)
+    return _literal_unit(u)
+
+
+_SIUNITX = {"num": "a number, such as \\num{9.81}", "si": "a unit, such as \\si{\\metre\\per\\second}",
+            "unit": "a unit, such as \\unit{\\metre\\per\\second}",
+            "SI": "a number and a unit, such as \\SI{9.81}{\\metre\\per\\second\\squared}",
+            "qty": "a number and a unit, such as \\qty{9.81}{\\metre\\per\\second\\squared}"}
+
+
+_ENDS_RAISED = re.compile(r"\^(?:\w|\{.*\})$")
+
+
+def _siunitx(word: str, tex: str, pos: int):
+    """(the {...} group that stands for the command \\word, whose arguments start at tex[pos]; the index after them)."""
+    pos = _option(tex, pos) or pos  # siunitx's options change nothing here
+    parts = []
+    quantity = partial(_number, before_unit=True)
+    for read in {"num": (_number,), "si": (_unit,), "unit": (_unit,)}.get(word, (quantity, _unit)):
+        if word in ("SI", "qty") and _option(tex, pos) is not None:
+            raise FormulaError(PRE_UNIT)
+        group = _group(tex, pos)
+        if not group or not group[0].strip():
+            raise FormulaError(f"\\{word} needs {_SIUNITX[word]}.")
+        parts.append(read(group[0]))
+        pos = group[1]
+    # siunitx sets a degree, arcminute or arcsecond against its number: 45°, not 45 °
+    gap = "" if len(parts) == 2 and parts[1].startswith(("^", "{^")) else r"\,"
+    if not gap and len(parts) == 2 and _ENDS_RAISED.search(parts[0]):
+        gap = "{}"  # 10^{3}^{\circ} is a double superscript
+    return "{%s}" % gap.join(parts), pos
 
 
 def _sans(body: str) -> str:
@@ -386,6 +701,11 @@ def _rewrite(tex: str) -> str:
             pos = operator[1]
         elif word in _RENAME:
             out.append("\\" + _RENAME[word])
+        elif word in _SIUNITX:
+            text, pos = _siunitx(word, tex, end)
+            out.append(_rewrite(text))  # as for \ce: a command in the number, such as \le, is rewritten as anywhere
+        elif word == "surd":
+            out.append(_SURD)
         elif word in _DROP:
             pass  # what follows a dropped word is never a letter, so nothing can join
         elif word in ("label", "color") and first:
@@ -433,7 +753,7 @@ def _rewrite(tex: str) -> str:
     return result
 
 
-_IN_TEXT = ("ce",)  # commands that draw math: inside a \text, mathtext would print their rewrite as letters
+_IN_TEXT = ("ce",) + tuple(_SIUNITX)  # commands that draw math: inside a \text, mathtext would print their rewrite as letters
 
 
 def _text_pieces(body: str):
@@ -444,14 +764,16 @@ def _text_pieces(body: str):
         before = body[:m.start()]
         if m.group(1) not in _IN_TEXT or (len(before) - len(before.rstrip("\\"))) % 2 or m.start() < pos:
             continue  # another word, an escaped one, or one inside a group already taken
-        group = _group(body, m.end())
-        if not group:
+        group = _group(body, m.end()) if m.group(1) == "ce" else None
+        if m.group(1) == "ce" and not group:
             continue  # left for _rewrite, which refuses it with the command's own message
         plain = re.sub(r"\\.", "", body[pos:m.start()])  # escaped braces are printed, not groups
         if plain.count("{") != plain.count("}"):
             raise FormulaError(TEXT_MATH)
-        pieces += [(body[pos:m.start()], False), (body[m.start():group[1]], True)]
-        pos = group[1]
+        # a siunitx command missing an argument is refused here with the command's own message
+        end = group[1] if group else _siunitx(m.group(1), body, m.end())[1]
+        pieces += [(body[pos:m.start()], False), (body[m.start():end], True)]
+        pos = end
     if not pieces:
         return None
     return pieces + [(body[pos:], False)]
@@ -736,6 +1058,24 @@ def _typed_text(part: str) -> str:
     return "".join(out)
 
 
+def _typed_text_group(part: str, body: str) -> str:
+    """A \\text group, part, with its body. A \\ce or siunitx command in it is drawn as math (_text_pieces), so its
+    typed characters follow the math rules, as in \\text{at \\SI{20}{°C}}; the rest follows _typed_text's."""
+    try:
+        pieces = _text_pieces(body)
+    except FormulaError:
+        pieces = None  # _rewrite refuses it later, with the same message
+    if not pieces:
+        return _typed_text(part)
+    out = [part[:len(part) - len(body) - 1]]  # \text{, with any spaces before the brace
+    for source, is_math in pieces:
+        if is_math:
+            _typed_math(source, 0, len(source), out)
+        else:
+            out.append(_typed_text(source))
+    return "".join(out) + "}"
+
+
 # a math run that ends in a superscript or a subscript, which a second one of the same sign cannot follow
 _ENDS_IN_SCRIPT = {sign: re.compile(r"\%s ?(?:\w|\\[A-Za-z]+|\{[^{}]*\})$" % sign) for sign in "^_"}
 # a group just opened by a sign, as in x^{ or s_ {, or a root's index just opened, \sqrt[: the script is already there
@@ -797,7 +1137,7 @@ def _typed(tex: str) -> str:
         group = _group(tex, m.end()) if m.start() >= pos else None
         if group:
             _typed_math(tex, pos, m.start(), out)
-            out.append(_typed_text(tex[m.start():group[1]]))
+            out.append(_typed_text_group(tex[m.start():group[1]], group[0]))
             pos = group[1]
     _typed_math(tex, pos, len(tex), out)
     return "".join(out)
@@ -980,16 +1320,15 @@ def _split_environment(tex):
 
 
 @lru_cache(maxsize=512)
-def _measure(tex):
+def _measure(tex, size=FONT_SIZE):
     """(width, height above the baseline, depth) in points of one mathtext string; (0, 0, 0) when empty."""
     if not tex:
         return (0.0, 0.0, 0.0)
-    from matplotlib.font_manager import FontProperties
     from matplotlib.mathtext import MathTextParser
 
     with _PARSER, rc_context({"mathtext.fontset": "cm"}):
         _fresh_parser()
-        w, h, d, _, _ = MathTextParser("path").parse(f"${tex}$", dpi=DPI, prop=FontProperties(size=FONT_SIZE))
+        w, h, d, _, _ = MathTextParser("path").parse(f"${tex}$", dpi=DPI, prop=FontProperties(size=size))
     k = 72.0 / DPI
     return (w * k, (h - d) * k, d * k)
 
@@ -1098,11 +1437,270 @@ def _render_environment(tex: str) -> bytes:
         return _save(_figure(pieces))
 
 
+# ---- horizontal braces ----------------------------------------------------------------------------------------
+# mathtext has neither \underbrace nor \overbrace, so the line is drawn with a blank of each block's width in it,
+# and B, the label and the brace are placed over that blank. The brace is TeX's: four tips from cmex10 and two rules.
+
+SCRIPT = 0.7  # a label's size, as a share of FONT_SIZE: mathtext's script shrink
+BODY_GAP = 0.3  # body to brace ink, em
+LABEL_GAP = 0.17  # brace ink to label box, em
+_BRACE_COMMAND = re.compile(r"\\(under|over)brace(?![A-Za-z])")
+_UNDER_TIPS = (0x7c, None, 0x7b, 0x7a, None, 0x7d)  # TeX's \upbracefill; None is a rule
+_OVER_TIPS = (0x7a, None, 0x7d, 0x7c, None, 0x7b)  # \downbracefill
+BRACE_PLACE = ("An \\underbrace or \\overbrace is drawn only at the top level of a formula: not inside braces, "
+               "\\frac, \\sqrt, \\left…\\right or another brace, and not as a script.")
+BRACE_ENVIRONMENT = "An \\underbrace or \\overbrace isn't drawn in a formula with an environment."
+BRACE_SIDE = "An \\underbrace takes its label below it, with _, and an \\overbrace above it, with ^."
+
+
+class Brace(NamedTuple):
+    over: bool
+    body: str
+    label: str  # "" when there is none
+
+
+class Block(NamedTuple):
+    """One brace with its body and label, in points; x from the block's left edge, y up from the line's baseline."""
+    width: float
+    brace_width: float
+    body_x: float
+    brace_x: float
+    brace_y: float
+    label_x: float
+    label_y: float
+    rule: float  # the length of each of the two rules
+
+
+class Text(NamedTuple):
+    role: str  # "line", "body" or "label"
+    text: str
+    x: float
+    y: float
+    fontsize: float
+    size: tuple  # (width, height, depth) in points
+
+
+class Drawn(NamedTuple):
+    over: bool
+    x: float
+    y: float
+    width: float
+
+
+def _word_brace(word, tex, end):
+    """(over, index after) when the command word ending at tex[end] starts a brace in either of its forms, else None.
+    The index is after the brace's own group, or after the \\mathop group and its \\limits."""
+    if word in ("underbrace", "overbrace"):
+        group = _group(tex, end)
+        return word == "overbrace", group[0] if group else None, group[1] if group else end
+    if word != "mathop":
+        return None
+    outer = _group(tex, end)
+    if not outer:
+        return None
+    inner = outer[0].strip(" ")
+    m = _BRACE_COMMAND.match(inner)
+    group = _group(inner, m.end()) if m else None
+    if not group or inner[group[1]:].strip(" "):
+        return None
+    limits = _LIMITS.match(tex, outer[1])
+    return m.group(1) == "over", group[0], limits.end() if limits else outer[1]
+
+
+# the end of the text before a brace: a ^ or _ that is not escaped, or a command word (\\sqrt may have its [...])
+_SCRIPT_MARK = re.compile(r"(?<!\\)(?:\\\\)*[\^_]\Z")
+_LAST_COMMAND = re.compile(r"\\(?:(sqrt) *\[[^\]]*\]|([A-Za-z]+))\Z")
+
+
+def _last_group_start(text: str):
+    """Where the {...} group that ends text starts; None when text doesn't end with one. Escaped braces are text."""
+    opened, i = [], 0
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text[i] == "{":
+            opened.append(i)
+        elif text[i] == "}" and opened:
+            start = opened.pop()
+            if i == len(text) - 1:
+                return start
+        i += 1
+    return None
+
+
+def _takes_the_next(before: str) -> bool:
+    """Whether what follows this text is an argument: of ^ or _, of a command that takes one, or the second argument
+    of a command that takes two, such as \\overset{a} or \\frac{a}."""
+    before = before.rstrip()
+    command = _LAST_COMMAND.search(before)
+    if _SCRIPT_MARK.search(before) or (command and (command.group(1) or command.group(2)) in _ONE_ARG | _TWO_ARGS):
+        return True
+    start = _last_group_start(before)
+    command = _LAST_COMMAND.search(before[:start].rstrip()) if start is not None else None
+    return bool(command and command.group(2) in _TWO_ARGS)
+
+
+def _split_braces(tex):
+    """(texts, braces) of a formula with horizontal braces: len(texts) == len(braces) + 1."""
+    texts, braces = [], []
+    depth = left = start = i = 0
+    while i < len(tex):
+        if tex[i] != "\\":
+            depth += {"{": 1, "}": -1}.get(tex[i], 0)
+            i += 1
+            continue
+        m = _WORD.match(tex, i)
+        if not m:
+            i += 2  # an escaped character (\{ \}) is printed, not a brace
+            continue
+        word, end = m.group(1), m.end()
+        left += (word == "left") - (word == "right")
+        found = _word_brace(word, tex, end)
+        if not found:
+            i = end
+            continue
+        over, body, at = found
+        before = tex[start:i]
+        if depth or left or _takes_the_next(before):
+            raise FormulaError(BRACE_PLACE)
+        name, mark = ("\\overbrace", "^") if over else ("\\underbrace", "_")
+        if body is None:
+            raise FormulaError(f"An {name} needs its part in braces, such as {name}{{a+b}}{mark}{{n}}.")
+        if not body.strip():
+            raise FormulaError(f"An {name} needs something in its braces.")
+        scripts = _scripts(tex, at)
+        if scripts is None:
+            raise FormulaError(f"An {name} needs its label after {mark}, such as {name}{{a+b}}{mark}{{n}}.")
+        sub, sup, i = scripts
+        if (sub if over else sup) is not None:
+            raise FormulaError(BRACE_SIDE)
+        label = (sup if over else sub) or ""
+        if _BRACE_COMMAND.search(body) or _BRACE_COMMAND.search(label):
+            raise FormulaError(BRACE_PLACE)
+        texts.append(before)
+        braces.append(Brace(over, body, label))
+        start = i
+    texts.append(tex[start:])
+    return texts, braces
+
+
+@lru_cache(maxsize=1)
+def _tips():
+    """(advance, ink bottom, ink top, rule height) of the brace tips at FONT_SIZE, in points."""
+    font = FT2Font(_CMEX)
+    font.set_size(FONT_SIZE, 72)
+    extents = [_tip(code, 0.0).get_extents() for code in _UNDER_TIPS if code]
+    return (font.load_char(0x7a).linearHoriAdvance / 65536, min(e.y0 for e in extents),
+            max(e.y1 for e in extents), _tip(0x7a, 0.0).get_extents().y1)
+
+
+def _tip(code, x):
+    return TextPath((x, 0), chr(code), size=FONT_SIZE, prop=FontProperties(fname=_CMEX))
+
+
+def _block(body, label, over):
+    """The Block of one brace. body and label are (width, height, depth) in points; label is None without one."""
+    advance, bottom, top, _ = _tips()
+    bw = max(body[0], 4 * advance)
+    width = max(bw, label[0] if label else 0.0)
+    if over:
+        brace_y = body[1] + BODY_GAP * EM - bottom
+        label_y = brace_y + top + LABEL_GAP * EM + label[2] if label else 0.0
+    else:
+        brace_y = -body[2] - BODY_GAP * EM - top
+        label_y = brace_y + bottom - LABEL_GAP * EM - label[1] if label else 0.0
+    return Block(width, bw, (width - body[0]) / 2, (width - bw) / 2, brace_y,
+                 (width - label[0]) / 2 if label else 0.0, label_y, (bw - 4 * advance) / 2)
+
+
+def _brace_path(width, over):
+    """One horizontal brace of this width as a single path, in points from its left end on the rules' lower edge."""
+    advance, _, _, height = _tips()
+    rule = (width - 4 * advance) / 2
+    parts, x = [], 0.0
+    for code in _OVER_TIPS if over else _UNDER_TIPS:
+        if code:
+            parts.append(_tip(code, x))
+            x += advance
+        else:
+            # wound as the font's outlines are: the other way, the overlap with a tip would be left unfilled
+            parts.append(Path([(x, 0), (x, height), (x + rule, height), (x + rule, 0), (x, 0)],
+                              [Path.MOVETO, Path.LINETO, Path.LINETO, Path.LINETO, Path.CLOSEPOLY]))
+            x += rule
+    return Path.make_compound_path(*parts)
+
+
+_TAG_WORD = re.compile(r"\\tag(?![A-Za-z])")
+
+
+def _pull_tags(tex: str):
+    """(tex without its \\tag{...}s, the last tag's text or None). Each piece around the braces is rewritten on its own,
+    so the tag is taken out first and put at the end of the whole line, where _rewrite puts it in a formula without one."""
+    out, tags, pos = [], [], 0
+    for m in _TAG_WORD.finditer(tex):
+        group = _group(tex, m.end()) if m.start() >= pos else None
+        if group:
+            out.append(tex[pos:m.start()])
+            tags.append(group[0])
+            pos = group[1]
+            out.append(_gap(out, tex, pos))
+    out.append(tex[pos:])
+    return "".join(out), (tags[-1] if tags else None)
+
+
+def _compose_braces(tex):
+    """(texts, braces) of a formula with horizontal braces: what _brace_figure draws and where."""
+    if _is_environment(tex):
+        raise FormulaError(BRACE_ENVIRONMENT)
+    tex, tag = _pull_tags(tex)
+    segments, found = _split_braces(tex)
+    fix = lambda s: _tighten(_rewrite(s)) if s.strip() else ""  # noqa: E731
+    line, texts, braces = fix(segments[0]), [], []
+    for brace, after in zip(found, segments[1:]):
+        body, label = fix(brace.body), fix(brace.label)
+        bm = _measure(body)
+        lm = _measure(label, size=FONT_SIZE * SCRIPT) if label else None
+        block = _block(bm, lm, brace.over)
+        x = _measure(line + "{}")[0]
+        texts.append(Text("body", body, x + block.body_x, 0.0, FONT_SIZE, bm))
+        if label:
+            texts.append(Text("label", label, x + block.label_x, block.label_y, FONT_SIZE * SCRIPT, lm))
+        braces.append(Drawn(brace.over, x + block.brace_x, block.brace_y, block.brace_width))
+        line += "{\\hspace{%.4f}}" % (block.width / EM) + fix(after)
+    if tag is not None:
+        line = f"{line.rstrip()} \\quad({_tighten(_rewrite(tag))})"
+    return (Text("line", line, 0.0, 0.0, FONT_SIZE, _measure(line)), *texts), tuple(braces)
+
+
+def _brace_figure(texts, braces):
+    """A figure with the texts and braces at their places, in figure coordinates (see _figure)."""
+    fig = Figure()
+    w_in, h_in = fig.get_size_inches()
+    for t in texts:
+        fig.text(t.x / 72 / w_in, t.y / 72 / h_in, f"${t.text}$", fontsize=t.fontsize, color=COLOR, va="baseline")
+    for b in braces:
+        points = Affine2D().translate(b.x, b.y).scale(1 / 72 / w_in, 1 / 72 / h_in)
+        fig.add_artist(PathPatch(_brace_path(b.width, b.over), transform=points + fig.transFigure,
+                                 facecolor=COLOR, edgecolor="none", linewidth=0))
+    return fig
+
+
+@lru_cache(maxsize=256)
+def _render_braces(tex: str) -> bytes:
+    with _PARSER, rc_context({"mathtext.fontset": "cm"}):
+        _fresh_parser()
+        texts, braces = _compose_braces(tex)
+        return _save(_brace_figure(texts, braces))
+
+
 def render_formula(tex: str) -> bytes:
     """PNG bytes (transparent background, dark text) for one LaTeX expression; FormulaError when it can't."""
     tex = _clean(tex)
     try:
         tex = _typed(tex)  # first, so that both paths and _rewrite see only what mathtext draws rightly
+        if _BRACE_COMMAND.search(tex):
+            return _render_braces(tex)
         if _is_environment(tex):
             return _render_environment(tex)
         return _render(_tighten(_rewrite(tex)))
