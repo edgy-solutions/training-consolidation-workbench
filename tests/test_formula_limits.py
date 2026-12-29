@@ -190,7 +190,7 @@ def test_a_second_script_of_a_kind_is_refused(tex):
     (r"x\limits_a", r"\limits"),
     (r"\nolimits", r"\nolimits"),
     (r"\mathop x", r"\mathop"),
-    (r"\mathop{\underbrace{x}}\limits_{n}", r"\underbrace"),
+    (r"\mathop{\boxed{x}}\limits_{n}", r"\boxed"),
 ])
 def test_what_is_still_refused_is_named(tex, names):
     with pytest.raises(FormulaError) as e:
