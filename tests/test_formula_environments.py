@@ -220,8 +220,10 @@ def test_the_pair_limit_is_four():
 # ---- what is refused, with the message ----------------------------------------------------------------------
 
 @pytest.mark.parametrize("tex,says", [
-    (r"\begin{matrix} a & b \end{matrix}", "only the aligned and cases environments are laid out, not matrix"),
-    (r"\begin{array}{cc} a & b \end{array}", "only the aligned and cases environments are laid out, not array"),
+    (r"\begin{smallmatrix} a & b \end{smallmatrix}",
+     "only the aligned, cases and matrix environments (matrix, pmatrix, bmatrix, Bmatrix, vmatrix, Vmatrix, array) are laid out, not smallmatrix"),
+    (r"\begin{gather} a \end{gather}",
+     "only the aligned, cases and matrix environments (matrix, pmatrix, bmatrix, Bmatrix, vmatrix, Vmatrix, array) are laid out, not gather"),
     (r"\begin{aligned} a &= b \end{aligned} \begin{cases} c \end{cases}", "One environment per formula"),
     (r"\begin{cases} x & \begin{aligned} a \end{aligned} \end{cases}", "One environment per formula"),
     (r"\begin{aligned} a &= b", "needs its own \\end"),
@@ -275,7 +277,7 @@ def test_the_route_draws_a_cases_formula_and_names_what_it_refuses():
     assert client.get(f"/source/formula.png?tex={quote(CASES_TEX, safe='')}").status_code == 200
     # the editor's check is this same route; the newline may arrive removed
     assert client.get(formula_link(ALIGNED_TEX.replace(" \\\\ ", " \\\\\n "))).status_code == 200
-    bad = client.get(formula_link(r"\begin{matrix} a \end{matrix}"))
+    bad = client.get(formula_link(r"\begin{smallmatrix} a \end{smallmatrix}"))
     assert bad.status_code == 422 and "matrix" in bad.json()["detail"]
     amp = client.get(formula_link("R & D"))
     assert amp.status_code == 200 and amp.content == render_formula("R & D")
@@ -290,7 +292,7 @@ def test_the_export_draws_what_the_preview_draws():
     assert render_stack([CASES_TEX]) == render_formula(CASES_TEX)
     stacked = render_stack([ALIGNED_TEX, r"x^2"])
     assert stacked.startswith(b"\x89PNG") and size(stacked)[1] > size(render_formula(ALIGNED_TEX))[1]
-    assert resolve(formula_link(r"\begin{matrix} a \end{matrix}")) is None
+    assert resolve(formula_link(r"\begin{smallmatrix} a \end{smallmatrix}")) is None
 
 
 def test_an_empty_cell_draws_nothing_and_has_no_width():
