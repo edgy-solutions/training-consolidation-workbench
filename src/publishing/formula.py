@@ -1006,27 +1006,31 @@ def _tighten(tex: str) -> str:
     return "".join(out)
 
 
-def _savefig(fig, pad: float) -> bytes:
+def _savefig(fig, pad: float, box=None) -> bytes:
+    """The figure saved in its tight box, or in box (inches), with pad around it."""
     buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=DPI, transparent=True, bbox_inches="tight", pad_inches=pad)
+    # savefig pads only a box it computes itself, so a given one is padded here
+    fig.savefig(buf, format="png", dpi=DPI, transparent=True,
+                bbox_inches="tight" if box is None else box.padded(pad), pad_inches=pad)
     return buf.getvalue()
 
 
-def _save(fig) -> bytes:
-    """The figure as a PNG that cuts off no ink. The tight box is the text's box, which an overhanging glyph leaves."""
-    png = _savefig(fig, PAD)
+def _save(fig, box=None) -> bytes:
+    """The figure as a PNG that cuts off no ink. The tight box is the text's box, which an overhanging glyph leaves;
+    box, when given, is saved in instead of the tight box, and is re-cut the same way."""
+    png = _savefig(fig, PAD, box)
     image = Image.open(io.BytesIO(png))
     w, h = image.size
     ink = image.getchannel("A").getbbox()
     if not ink or (ink[0] > 0 and ink[1] > 0 and ink[2] < w and ink[3] < h):
         return png
-    wide = Image.open(io.BytesIO(_savefig(fig, WIDE_PAD)))
+    wide = Image.open(io.BytesIO(_savefig(fig, WIDE_PAD, box)))
     left, top, right, bottom = wide.getchannel("A").getbbox()
     off, grow = round((WIDE_PAD - PAD) * DPI), round(PAD * DPI)  # off: where the plain picture sits in the wide one
-    box = (max(min(off, left - grow), 0), max(min(off, top - grow), 0),
-           min(max(off + w, right + grow), wide.width), min(max(off + h, bottom + grow), wide.height))
+    crop = (max(min(off, left - grow), 0), max(min(off, top - grow), 0),
+            min(max(off + w, right + grow), wide.width), min(max(off + h, bottom + grow), wide.height))
     buf = io.BytesIO()
-    wide.crop(box).save(buf, format="png", dpi=(DPI, DPI))
+    wide.crop(crop).save(buf, format="png", dpi=(DPI, DPI))
     return buf.getvalue()
 
 
@@ -1687,7 +1691,8 @@ def _figure(pieces):
 
 
 def _ink_box(fig, pieces):
-    """The box in inches to save a matrix with delimiters in, padding included.
+    """The box in inches to save a matrix with delimiters in, without padding: _save pads it, and re-cuts it when a
+    letter beside the matrix inks past it.
 
     savefig's tight box takes the delimiter piece's advance boxes, side bearings of more than an em on tall ones, so
     across, the box runs over the other pieces' text boxes and the delimiters' ink. Up and down it is the tight box."""
@@ -1706,8 +1711,7 @@ def _ink_box(fig, pieces):
         else:
             box = artist.get_window_extent(renderer)  # pixels
             xs += [box.x0 / DPI, box.x1 / DPI]
-    # savefig pads only a box it computes itself, so this one is padded here
-    return Bbox.from_extents(min(xs), tight.y0, max(xs), tight.y1).padded(0.04)
+    return Bbox.from_extents(min(xs), tight.y0, max(xs), tight.y1)
 
 
 @lru_cache(maxsize=256)
@@ -1716,11 +1720,7 @@ def _render_environment(tex: str) -> bytes:
     with _PARSER, rc_context({"mathtext.fontset": "cm"}):
         _fresh_parser()
         fig = _figure(pieces)
-        if not any(p.role == "delimiters" for p in pieces):
-            return _save(fig)
-        buf = io.BytesIO()
-        fig.savefig(buf, format="png", dpi=DPI, transparent=True, bbox_inches=_ink_box(fig, pieces), pad_inches=0.04)
-    return buf.getvalue()
+        return _save(fig, _ink_box(fig, pieces) if any(p.role == "delimiters" for p in pieces) else None)
 
 
 # ---- blocks: horizontal braces and boxes ----------------------------------------------------------------------

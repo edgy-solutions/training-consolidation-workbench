@@ -19,8 +19,9 @@ STACK_OVERHANG = [r"\substack{\int\\j}", r"x_{\substack{\int\\V}}", r"\!\substac
 BRACE_OVERHANG = [r"\underbrace{a}_{n} V", r"\overbrace{a}^{n} V"]
 # #59's boxes are drawn with the braces, and the text beside one overhangs the same way
 BOX_OVERHANG = [r"\boxed{a} V"]
-# #56's matrices: one without delimiters is saved like the rest, and the text beside it overhangs the same way
-MATRIX_OVERHANG = [r"\begin{matrix} a \end{matrix} V"]
+# #56's matrices: the text beside one overhangs the same way, with or without delimiters
+MATRIX_OVERHANG = [r"\begin{matrix} a \end{matrix} V", r"\begin{pmatrix} a \end{pmatrix} V",
+                   r"\begin{pmatrix} a \end{pmatrix} \int"]
 ALIGNED = r"\begin{aligned} a &= b + c \\ d &= e \end{aligned}"
 ALIGNED_V = r"\begin{aligned} U &= 5\,V \end{aligned}"
 EVERY_OVERHANG = (OVERHANG + TYPED_OVERHANG + STACK_OVERHANG + BRACE_OVERHANG + BOX_OVERHANG + MATRIX_OVERHANG
@@ -29,19 +30,23 @@ CLEAR = round(0.04 * F.DPI) - 1
 
 
 def saved(tex, pad):
-    """The formula saved by a plain savefig with this pad: what master did when pad is 0.04."""
-    tex = F._typed(F._clean(tex))
+    """The formula saved by a plain savefig with this pad, a matrix with delimiters in the renderer's box: what master
+    did when pad is 0.04."""
+    tex, box = F._typed(F._clean(tex)), "tight"
     with F._PARSER, rc_context({"mathtext.fontset": "cm"}):
         F._fresh_parser()
         if F._BRACE_COMMAND.search(tex) or F._BOX_COMMAND.search(tex):
             fig = F._brace_figure(*F._compose_braces(tex))
         elif F._is_environment(tex):
-            fig = F._figure(F._compose(tex)[1])
+            pieces = F._compose(tex)[1]
+            fig = F._figure(pieces)
+            if any(p.role == "delimiters" for p in pieces):  # the tight box takes the delimiters' side bearings
+                box = F._ink_box(fig, pieces).padded(pad)
         else:
             fig = Figure()
             fig.text(0, 0, f"${F._tighten(F._rewrite(tex))}$", fontsize=F.FONT_SIZE, color=F.COLOR)
         buf = io.BytesIO()
-        fig.savefig(buf, format="png", dpi=F.DPI, transparent=True, bbox_inches="tight", pad_inches=pad)
+        fig.savefig(buf, format="png", dpi=F.DPI, transparent=True, bbox_inches=box, pad_inches=pad)
     return buf.getvalue()
 
 
@@ -72,7 +77,7 @@ def test_the_formula_does_not_move():
 
 @pytest.mark.parametrize("tex", ["x", r"\int x", r"\frac{a}{b}", r"\sqrt{f}", "E = mc^2", ALIGNED,
                                  r"\underbrace{a+b}_{n}", r"\boxed{x}", r"\boxed{E = mc^2}",
-                                 r"\begin{matrix} a & b \end{matrix}"])
+                                 r"\begin{matrix} a & b \end{matrix}", r"\begin{pmatrix} a & b \end{pmatrix}"])
 def test_a_formula_whose_ink_fits_is_the_plain_save(tex):
     assert render_formula(tex) == saved(tex, 0.04)
 

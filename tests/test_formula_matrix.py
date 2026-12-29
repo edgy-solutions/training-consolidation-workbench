@@ -152,7 +152,7 @@ def cropped(tex):
 def crop_of(fig, pieces):
     """The box, in inches, that the picture was saved in."""
     if any(q.role == "delimiters" for q in pieces):
-        return F._ink_box(fig, pieces)
+        return F._ink_box(fig, pieces).padded(0.04)
     fig.dpi = F.DPI
     return fig.get_tightbbox(FigureCanvasAgg(fig).get_renderer()).padded(0.04)
 
