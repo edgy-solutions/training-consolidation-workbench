@@ -51,6 +51,9 @@ not at the top level (inside braces, \\left...\\right or another brace, or as a 
 environment, that has no {part} or an empty one, or whose label is missing or on the wrong side; a \\boxed that is
 not at the top level or holds a brace or another \\boxed, that is in a formula with an environment, that has no
 {part} or an empty one, or that has _ or ^ after it.
+
+An italic letter or an integral sign inks past the text's box, so a picture whose ink reaches an edge is saved
+again with a wider pad and cut around the ink (_save); every other picture is the plain tight save.
 """
 import io
 import os
@@ -71,12 +74,15 @@ from matplotlib.patches import PathPatch  # noqa: E402
 from matplotlib.path import Path  # noqa: E402
 from matplotlib.textpath import TextPath  # noqa: E402
 from matplotlib.transforms import Affine2D  # noqa: E402
+from PIL import Image  # noqa: E402
 
 ROUTE = "/source/formula.png"
 MAX_TEX = 400
 FONT_SIZE = 28
 DPI = 200
 COLOR = "#1a1a1a"
+PAD = 0.04  # clear space around a formula, inches
+WIDE_PAD = 0.5  # the pad of the second save, when ink overhangs the text's box
 _CMEX = os.path.join(matplotlib.get_data_path(), "fonts", "ttf", "cmex10.ttf")  # TeX's brace tips
 MAX_ROWS = 8  # in an environment, and in a \\substack
 
@@ -982,6 +988,30 @@ def _tighten(tex: str) -> str:
     return "".join(out)
 
 
+def _savefig(fig, pad: float) -> bytes:
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=DPI, transparent=True, bbox_inches="tight", pad_inches=pad)
+    return buf.getvalue()
+
+
+def _save(fig) -> bytes:
+    """The figure as a PNG that cuts off no ink. The tight box is the text's box, which an overhanging glyph leaves."""
+    png = _savefig(fig, PAD)
+    image = Image.open(io.BytesIO(png))
+    w, h = image.size
+    ink = image.getchannel("A").getbbox()
+    if not ink or (ink[0] > 0 and ink[1] > 0 and ink[2] < w and ink[3] < h):
+        return png
+    wide = Image.open(io.BytesIO(_savefig(fig, WIDE_PAD)))
+    left, top, right, bottom = wide.getchannel("A").getbbox()
+    off, grow = round((WIDE_PAD - PAD) * DPI), round(PAD * DPI)  # off: where the plain picture sits in the wide one
+    box = (max(min(off, left - grow), 0), max(min(off, top - grow), 0),
+           min(max(off + w, right + grow), wide.width), min(max(off + h, bottom + grow), wide.height))
+    buf = io.BytesIO()
+    wide.crop(box).save(buf, format="png", dpi=(DPI, DPI))
+    return buf.getvalue()
+
+
 # ---- typed characters: rewritten or refused before mathtext sees them -------------------------------------------
 # The cm fontset looks up U+00A1-U+00C4 by raw code in the Computer Modern fonts, which keep other glyphs there
 # (a typed plus-minus draws delta), and draws a dummy sign for a character no font has. Neither raises.
@@ -1141,9 +1171,7 @@ def _render(tex: str) -> bytes:
         _fresh_parser()
         fig = Figure()
         fig.text(0, 0, f"${tex}$", fontsize=FONT_SIZE, color=COLOR)
-        buf = io.BytesIO()
-        fig.savefig(buf, format="png", dpi=DPI, transparent=True, bbox_inches="tight", pad_inches=0.04)
-    return buf.getvalue()
+        return _save(fig)
 
 
 # ---- environments: aligned and cases, laid out here and drawn cell by cell -------------------------------------
@@ -1408,9 +1436,7 @@ def _render_environment(tex: str) -> bytes:
     _, pieces = _compose(tex)
     with _PARSER, rc_context({"mathtext.fontset": "cm"}):
         _fresh_parser()
-        buf = io.BytesIO()
-        _figure(pieces).savefig(buf, format="png", dpi=DPI, transparent=True, bbox_inches="tight", pad_inches=0.04)
-    return buf.getvalue()
+        return _save(_figure(pieces))
 
 
 # ---- blocks: horizontal braces and boxes ----------------------------------------------------------------------
@@ -1749,10 +1775,7 @@ def _render_braces(tex: str) -> bytes:
     with _PARSER, rc_context({"mathtext.fontset": "cm"}):
         _fresh_parser()
         texts, braces = _compose_braces(tex)
-        buf = io.BytesIO()
-        _brace_figure(texts, braces).savefig(
-            buf, format="png", dpi=DPI, transparent=True, bbox_inches="tight", pad_inches=0.04)
-    return buf.getvalue()
+        return _save(_brace_figure(texts, braces))
 
 
 def render_formula(tex: str) -> bytes:
